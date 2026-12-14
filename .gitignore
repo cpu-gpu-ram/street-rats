@@ -1,0 +1,6 @@
+memory.txt
+/build/
+/street_rats
+/shots/
+*.png
+!assets/**/*.png
