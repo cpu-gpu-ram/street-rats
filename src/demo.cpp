@@ -29,7 +29,7 @@ void audioTap(void *buffer, unsigned int frames) {
 struct Recorder {
     FILE *pipe = nullptr;
     int w = 0, h = 0, fps = 30;
-    long long written = 0;
+    long long written = 0, unique = 0;  // frames sent to ffmpeg; frames that were not repeats
     double base = 0, segStart = 0;  // recorded seconds before this segment; when this segment began
     bool on = false;
 
@@ -57,6 +57,7 @@ struct Recorder {
         for (long long i = 0; i < due; i++) fwrite(px, 1, (size_t)w * h * 4, pipe);
         RL_FREE(px);
         written += due;
+        unique++;
     }
     void close() { pause(); if (pipe) pclose(pipe); pipe = nullptr; }
 };
@@ -256,6 +257,29 @@ int runDemoVideo(Renderer &rd, Audio &audio, const std::string &outPath) {
         }
     };
 
+    // SR_BROLL=1: clean footage for an edited video: long shots, no captions, and a "SHOT name seconds"
+    // line on stdout where each shot starts
+    if (getenv("SR_BROLL")) {
+        auto mark = [&](const char *name) { printf("SHOT %s %.3f\n", name, rec.seconds()); fflush(stdout); };
+        demoRace(2);
+        mark("title"); card(false, 6.0f);
+        mark("menu"); menuShot(SC_MAIN, 0, 5.0f, 99, 0, nullptr, nullptr);
+        mark("cars"); menuShot(SC_CAR, 0, 17.0f, 1.1f, 14, nullptr, nullptr);
+        mark("tracks"); menuShot(SC_TRACK, 0, 10.0f, 2.0f, 4, nullptr, nullptr);
+        mark("start"); raceShot({0, 9, 0, 20, nullptr, nullptr});
+        mark("traffic"); raceShot({1, 7, 12, 22, nullptr, nullptr});
+        mark("touge"); raceShot({2, 8, 8, 22, nullptr, nullptr});
+        mark("cops"); raceShot({0, 11, 4, 22, nullptr, nullptr, true, true});
+        mark("hood"); raceShot({3, 13, 6, 12, nullptr, nullptr, false, false, CAM_HOOD});
+        mark("far"); raceShot({3, 13, 20, 10, nullptr, nullptr, false, false, CAM_FAR});
+        mark("snow"); raceShot({4, 10, 6, 16, nullptr, nullptr});
+        mark("dusk"); raceShot({0, 6, 10, 14, nullptr, nullptr});
+        mark("hyper"); raceShot({1, 14, 15, 16, nullptr, nullptr});
+        demoRace(0);
+        snap = true;
+        mark("end"); card(true, 7.0f);
+        mark("done");
+    } else {
     demoRace(2);
     card(false, 3.6f);
     menuShot(SC_MAIN, 0, 2.6f, 99, 0, nullptr, nullptr);
@@ -271,6 +295,7 @@ int runDemoVideo(Renderer &rd, Audio &audio, const std::string &outPath) {
     demoRace(0);
     snap = true;
     card(true, 5.5f);
+    }
     double secs = rec.seconds();
     rec.close();
     DetachAudioMixedProcessor(audioTap);
@@ -284,7 +309,8 @@ int runDemoVideo(Renderer &rd, Audio &audio, const std::string &outPath) {
     }
     double measured = frames / std::max(1.0, secs);
     int rate = fabs(measured - 48000) < fabs(measured - 44100) ? 48000 : 44100;
-    printf("record: %.1f s of video, %zu audio frames (%.0f Hz measured, using %d)\n", secs, frames, measured, rate);
+    printf("record: %.1f s of video, %zu audio frames (%.0f Hz measured, using %d), %lld of %lld frames unique\n", secs, frames, measured,
+           rate, rec.unique, rec.written);
     {
         std::lock_guard<std::mutex> lk(gAudioM);
         writeWav(apath, gAudio, rate);

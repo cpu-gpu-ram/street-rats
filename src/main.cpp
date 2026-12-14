@@ -210,7 +210,11 @@ int main(int argc, char **argv) {
 
     SetTraceLogLevel(LOG_WARNING);
     // no MSAA on Android: some GPUs have no multisampled config and the window would fail
-    SetConfigFlags((android ? 0 : FLAG_MSAA_4X_HINT) | FLAG_WINDOW_RESIZABLE | (test || !opt.gallery.empty() ? 0 : FLAG_VSYNC_HINT));
+    unsigned flags = (android ? 0 : FLAG_MSAA_4X_HINT) | FLAG_WINDOW_RESIZABLE | (test || !opt.gallery.empty() ? 0 : FLAG_VSYNC_HINT);
+    // SR_HIDDEN_WINDOW=1: tests and recordings on a locked screen. X11 never reports a new window as visible behind a
+    // lock screen and GLFW waits for that forever; a hidden window skips the wait and still renders.
+    if ((test || !opt.record.empty() || !opt.gallery.empty()) && getenv("SR_HIDDEN_WINDOW")) flags |= FLAG_WINDOW_HIDDEN;
+    SetConfigFlags(flags);
     InitWindow(android ? 0 : opt.w, android ? 0 : opt.h, "Street Rats");
     platformInit();
     SetExitKey(KEY_NULL);
