@@ -15,7 +15,7 @@ struct Renderer {
     CarModel cars[M_COUNT];
     Model ground{};
     Shader lit{};
-    Texture2D smoke{}, glow{}, blob{};
+    Texture2D smoke{}, glow{}, blob{}, atlas{};
     int locSun = -1, locSunCol = -1, locAmb = -1, locFog = -1, locCam = -1, locFogRange = -1;
 
     Camera3D cam{};

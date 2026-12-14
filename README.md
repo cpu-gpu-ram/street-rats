@@ -2,7 +2,7 @@
 
 A low-poly street racer about the things street racing games are known for: drifting, nitro, rivals,
 traffic and police chases. It is written in C++17 with [raylib](https://www.raylib.com) and runs
-natively on Linux. Android is planned.
+natively on Linux and Android.
 
 | | |
 |---|---|
@@ -43,6 +43,21 @@ make
 
 Settings and records are saved in `~/.local/share/street-rats/`.
 
+## Building (Android)
+
+```
+android/build.sh
+```
+
+This needs the Android SDK (platform 35, build-tools) and NDK in `~/Android/Sdk`, plus a JDK. No Gradle is used. The output is
+`android/release/StreetRats-<version>.apk` for arm64, armv7 and x86_64, Android 7.0 and up. The app asks for no
+permissions, so it cannot go online. The first build creates a signing key in `~/.config/street-rats/`. Back it up,
+because updates must be signed with the same key. `./street_rats --make-icons android/res` redraws the launcher icons.
+
+On a phone the car accelerates by itself. Use the arrow buttons on the left to steer, and BRAKE, DRIFT and NITRO on the
+right. The pause button is next to the minimap, and the Back button also pauses. Run `./street_rats --touch` to see the
+phone layout on a desktop.
+
 ## Testing
 
 ```
@@ -51,7 +66,8 @@ make test
 
 A bot drives the player car through races, back to back, at a fixed 60 Hz timestep. It uses a different car each race. The test checks every car each frame for invalid positions, driving through barriers, stalling, impossible lap times, and races that never end. It saves screenshots of every menu and of the racing, then prints a report. The exit code is 0 on pass and 2 on fail.
 
-Options: `--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--laps N] [--car 0-4]`. `--keys` makes the bot drive like a keyboard: on/off steering through the same smoothing a player gets. Set `SR_TRACE=1` to print the bot's driving twice a second.
+Options: `--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--touch] [--laps N] [--car 0-4]`.
+`--touch` makes the bot drive by pressing the on-screen buttons, as a thumb would. `--keys` makes the bot drive like a keyboard: on/off steering through the same smoothing a player gets. Set `SR_TRACE=1` to print the bot's driving twice a second.
 
 Every bug found so far is in [docs/BUG_REPORT.md](docs/BUG_REPORT.md).
 
@@ -64,7 +80,10 @@ src/game.*     race rules, police heat, nitro, drift scoring, near misses, effec
 src/render.*   lit models, dusk sky and fog, chase camera, skid marks, smoke, lights
 src/ui.*       HUD, minimap, menus, saved settings and records
 src/audio.*    engine and tyre loops, plus synthesised siren, beeps and nitro
-src/main.cpp   window, input, game states, autotest
+src/touch.*    on-screen phone controls
+src/platform.* Linux and Android differences (save folder, assets, app lifecycle)
+src/main.cpp   window, input, game states, autotest, icon renderer
+android/       manifest, fullscreen activity, build script, icons
 ```
 
 ## Credits and licence

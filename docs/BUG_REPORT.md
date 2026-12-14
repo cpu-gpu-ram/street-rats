@@ -1,6 +1,6 @@
 # Street Rats: bug report
 
-Last updated 2026-12-13, version 0.1 (Linux demo). The code is about 2,450 lines across 14 files in `src/`.
+Last updated 2026-12-13, version 0.1.0 (Linux and Android). The code is about 2,450 lines across 14 files in `src/`.
 
 ## Summary
 
@@ -8,8 +8,8 @@ Last updated 2026-12-13, version 0.1 (Linux demo). The code is about 2,450 lines
 |---|---|
 | Compiler warnings (g++ `-Wall -Wextra`) | 0 |
 | Sanitizer errors (clang ASan + UBSan, 2 full races with cops and traffic) | 0 |
-| Bugs found | 14 |
-| Bugs fixed | 14 |
+| Bugs found | 18 |
+| Bugs fixed | 18 |
 | Known open bugs | 0 |
 | Not testable here | 5 (listed below) |
 
@@ -29,6 +29,9 @@ Last updated 2026-12-13, version 0.1 (Linux demo). The code is about 2,450 lines
 | 10 | keyboard steering fixed | truck and bike, `--keys` | PASS. Laps 21.8 s and 21.2 s, 4 wall hits each |
 | 11 | clang ASan + UBSan | bot, 150 s | PASS. 2 races, 1 escape, no memory or undefined-behaviour errors |
 | 12 | popup fix | bot, 75 s | PASS |
+| 13 | touch controls | bot pressing on-screen buttons, 75 s | PASS. 4th place, laps 21.3 s. Pause button covered the heat stars and the drift counter covered the speedo (bug 16) |
+| 14 | Android APK, emulator (Android 15, x86_64, 2400×1080) | first launch | Ran, but **every model was untextured** (bug 15) |
+| 15 | atlas fix | emulator, by hand | Menu, race with touch (auto-gas, nitro), Back pauses, home and return keeps the race paused. No crash, no audio errors |
 
 I checked the screenshots from every run by eye.
 
@@ -89,10 +92,25 @@ I checked the screenshots from every run by eye.
 ### 14. Compiler warnings (build)
 - **Fix:** menu rows have a proper constructor. The build has 0 warnings.
 
+### 15. Android: models untextured (critical, Android only)
+- **Cause:** the Kenney models only point at `Textures/colormap.png`. raylib looks for it at `./models/Textures/...`, and Android's APK file reader can't handle the `./` prefix.
+- **Fix:** the game loads the colour atlas once itself and attaches it to any material that came back untextured. On Linux nothing changes.
+
+### 16. Touch layout overlaps (low, visual)
+- **Fix:** the pause button moved next to the minimap. On touch screens the speedo sits between the thumb pads and the drift counter sits above it.
+
+### 17. Android build: warnings from raylib's own header (build)
+- **Cause:** clang with `-Wextra` warns about raylib's `raymath.h`, which buried any real warnings.
+- **Fix:** raylib is included as a system header. The game code compiles with 0 warnings under clang as well.
+
+### 18. Back button (Android)
+- **Fix:** Back now pauses the race and goes back in menus, and leaving the app pauses the race. Tested on the emulator.
+
 ## Not verified (needs a human or hardware)
 
 1. **Feel.** The bot can't judge how the handling and drifting feel, or whether the cops are fun. The numbers are in `SPECS` in `src/car.cpp` and in `Game::police` in `src/game.cpp`.
 2. **Audio by ear.** The audio device opens and every sound loads and plays, but I can't listen to it.
 3. **Gamepad.** No controller was available.
 4. **Fullscreen (F11)** on the KDE Wayland session.
-5. **Android.** Not built yet. The shader already has an OpenGL ES 2 version ready for it.
+5. **A real phone.** It was tested only on the emulator, with software rendering. Frame rate and touch feel on real hardware are unknown.
+6. **Saved settings on Android.** The save folder works the same way as Neon Rift's, but a release build doesn't let me read the phone's files to check it.

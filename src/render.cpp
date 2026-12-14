@@ -55,6 +55,22 @@ static void useShader(Model &m, Shader s) {
     for (int i = 0; i < m.materialCount; i++) m.materials[i].shader = s;
 }
 
+// Every Kenney model shares one colour atlas. The .glb files only point at it, and raylib's lookup of
+// "./models/Textures/..." fails inside an Android APK, so load it once ourselves and give it to every
+// material that came back untextured.
+static void useAtlas(Model &m, Texture2D atlas) {
+    for (int i = 0; i < m.materialCount; i++) {
+        Texture2D &t = m.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture;
+        if (t.id == 0 || t.id == rlGetTextureIdDefault()) t = atlas;
+    }
+}
+static void dropAtlas(Model &m, Texture2D atlas) {  // so UnloadModel doesn't free the shared texture
+    for (int i = 0; i < m.materialCount; i++) {
+        Texture2D &t = m.materials[i].maps[MATERIAL_MAP_DIFFUSE].texture;
+        if (t.id == atlas.id) t = Texture2D{rlGetTextureIdDefault(), 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+    }
+}
+
 bool Renderer::load() {
     lit = LoadShaderFromMemory(VS, FS);
     if (!IsShaderValid(lit)) return false;
@@ -72,6 +88,8 @@ bool Renderer::load() {
     SetShaderValue(lit, locFog, FOG, SHADER_UNIFORM_VEC3);
     SetShaderValue(lit, locFogRange, fr, SHADER_UNIFORM_VEC2);
 
+    atlas = LoadTexture(assetPath("models/Textures/colormap.png").c_str());
+    if (!IsTextureValid(atlas)) return false;
     const char *tileFiles[3] = {"track-straight.glb", "track-corner.glb", "track-finish.glb"};
     const char *decoFiles[3] = {"decoration-forest.glb", "decoration-tents.glb", "decoration-empty.glb"};
     const char *carFiles[M_COUNT] = {"vehicle-truck-red.glb", "vehicle-truck-green.glb", "vehicle-truck-yellow.glb",
@@ -82,12 +100,15 @@ bool Renderer::load() {
         if (tiles[i].meshCount == 0 || decos[i].meshCount == 0) return false;
         useShader(tiles[i], lit);
         useShader(decos[i], lit);
+        useAtlas(tiles[i], atlas);
+        useAtlas(decos[i], atlas);
     }
     for (int i = 0; i < M_COUNT; i++) {
         CarModel &cm = cars[i];
         cm.model = LoadModel(assetPath("models/" + std::string(carFiles[i])).c_str());
         if (cm.model.meshCount == 0) return false;
         useShader(cm.model, lit);
+        useAtlas(cm.model, atlas);
         // wheels are the small repeated meshes: 160 vertices on the trucks, 280 on the bike
         int wheelVerts = i == M_BIKE ? 280 : 160;
         for (int k = 0; k < cm.model.meshCount && cm.wheelCount < 4; k++) {
@@ -121,9 +142,10 @@ bool Renderer::load() {
 }
 
 void Renderer::unload() {
-    for (auto &m : tiles) UnloadModel(m);
-    for (auto &m : decos) UnloadModel(m);
-    for (auto &c : cars) UnloadModel(c.model);
+    for (auto &m : tiles) { dropAtlas(m, atlas); UnloadModel(m); }
+    for (auto &m : decos) { dropAtlas(m, atlas); UnloadModel(m); }
+    for (auto &c : cars) { dropAtlas(c.model, atlas); UnloadModel(c.model); }
+    UnloadTexture(atlas);
     UnloadModel(ground);
     UnloadTexture(smoke); UnloadTexture(glow); UnloadTexture(blob);
     UnloadShader(lit);

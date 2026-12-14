@@ -5,3 +5,4 @@ memory.txt
 *.png
 !assets/**/*.png
 !docs/images/*.png
+!android/icon-512.png

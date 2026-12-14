@@ -127,6 +127,47 @@ int main(int argc, char **argv) {
     SetTextureFilter(gFont.texture, TEXTURE_FILTER_BILINEAR);
     Renderer rd;
     if (!rd.load()) { printf("could not load the models or shader from %s\n", gAssetRoot.c_str()); CloseWindow(); return 1; }
+    if (!opt.iconDir.empty()) {  // the launcher icon: the HORNET on a dusk badge, at every Android size
+        const int S = 512;
+        RenderTexture2D rt = LoadRenderTexture(S, S);
+        BeginTextureMode(rt);
+        ClearBackground(BLANK);
+        DrawRectangleGradientV(0, 0, S, S, {255, 60, 160, 255}, {40, 20, 80, 255});
+        DrawCircleGradient({S / 2.f, S * 0.78f}, S * 0.55f, {255, 210, 80, 140}, {255, 210, 80, 0});
+        Camera3D c{};
+        c.position = {4.4f, 2.6f, 4.4f};
+        c.target = {0, 0.6f, 0};
+        c.up = {0, 1, 0};
+        c.fovy = 36;
+        c.projection = CAMERA_PERSPECTIVE;
+        SetShaderValue(rd.lit, rd.locCam, &c.position, SHADER_UNIFORM_VEC3);
+        BeginMode3D(c);
+        Car show;
+        show.spec = SPECS[2];
+        show.yaw = 0.35f;
+        rd.drawCar(show, 0);
+        EndMode3D();
+        EndTextureMode();
+        Image im = LoadImageFromTexture(rt.texture);
+        ImageFlipVertical(&im);
+        const char *dirs[5] = {"mipmap-mdpi", "mipmap-hdpi", "mipmap-xhdpi", "mipmap-xxhdpi", "mipmap-xxxhdpi"};
+        const int sizes[5] = {48, 72, 96, 144, 192};
+        for (int i = 0; i < 5; i++) {
+            Image s = ImageCopy(im);
+            ImageResize(&s, sizes[i], sizes[i]);
+            std::string d = opt.iconDir + "/" + dirs[i];
+            MakeDirectory(d.c_str());
+            ExportImage(s, (d + "/ic_launcher.png").c_str());
+            UnloadImage(s);
+        }
+        ExportImage(im, (opt.iconDir + "/../icon-512.png").c_str());  // outside res/: aapt allows only folders there
+        UnloadImage(im);
+        UnloadRenderTexture(rt);
+        rd.unload();
+        CloseWindow();
+        printf("icons written to %s\n", opt.iconDir.c_str());
+        return 0;
+    }
     Audio audio;
     audio.load();
     audio.master = prefs.volume / 10.f;
