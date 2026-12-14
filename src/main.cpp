@@ -8,27 +8,19 @@
 #include <cstring>
 
 #include "audio.hpp"
+#include "platform.hpp"
+#include "touch.hpp"
 #include "ui.hpp"
 
 static std::string gAssetRoot;
 std::string assetPath(const std::string &rel) { return gAssetRoot + rel; }
 
-static std::string dataDir() {
-    const char *home = getenv("HOME");
-    std::string d = std::string(home ? home : ".") + "/.local/share/street-rats/";
-    std::string partial;
-    for (size_t i = 0; i < d.size(); i++) {
-        partial += d[i];
-        if (d[i] == '/') mkdir(partial.c_str(), 0755);
-    }
-    return d;
-}
-
 struct Options {
     float autotest = 0;
     unsigned seed = 1;
     std::string shots;
-    bool cops = true, windowed = false, keys = false;
+    bool cops = true, windowed = false, keys = false, touch = false;
+    std::string iconDir;
     int laps = 0, car = -1, w = 1280, h = 720;
 };
 
@@ -42,12 +34,14 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--shots" && more) o.shots = argv[++i];
         else if (a == "--no-cops") o.cops = false;
         else if (a == "--keys") o.keys = true;
+        else if (a == "--touch") o.touch = true;
+        else if (a == "--make-icons" && more) o.iconDir = argv[++i];
         else if (a == "--laps" && more) o.laps = atoi(argv[++i]);
         else if (a == "--car" && more) o.car = atoi(argv[++i]);
         else if (a == "--windowed") o.windowed = true;
         else if (a == "--size" && more) sscanf(argv[++i], "%dx%d", &o.w, &o.h);
         else {
-            printf("street_rats [--windowed] [--size WxH] [--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--laps N] [--car 0-4]]\n");
+            printf("street_rats [--windowed] [--size WxH] [--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--touch] [--laps N] [--car 0-4]] [--make-icons DIR]\n");
             exit(a == "--help" ? 0 : 1);
         }
     }
@@ -59,13 +53,6 @@ static float padAxis(int axis) {
     if (!IsGamepadAvailable(0)) return 0;
     float v = GetGamepadAxisMovement(0, axis);
     return fabsf(v) < 0.15f ? 0.f : v;
-}
-
-// keys ease in so the car doesn't twitch; letting go centres quickly
-static float keySteer(float target, float &steerKey, float dt) {
-    float rate = target == 0 ? 14.f : (signf(target) != signf(steerKey) ? 16.f : 10.f);
-    steerKey = approach(steerKey, target, rate, dt);
-    return steerKey;
 }
 
 static CarInput readDriving(float dt, float &steerKey) {
@@ -96,7 +83,7 @@ static MenuInput readMenu(Vector2 &lastMouse) {
     m.left = IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A) || pad(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
     m.right = IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D) || pad(GAMEPAD_BUTTON_LEFT_FACE_RIGHT);
     m.confirm = IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || pad(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
-    m.back = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || pad(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) || pad(GAMEPAD_BUTTON_MIDDLE_RIGHT);
+    m.back = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || IsKeyPressed(KEY_BACK) || pad(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) || pad(GAMEPAD_BUTTON_MIDDLE_RIGHT);
     m.mouse = GetMousePosition();
     m.mouseMoved = dist(m.mouse, lastMouse) > 0.5f;
     lastMouse = m.mouse;
@@ -110,11 +97,11 @@ int main(int argc, char **argv) {
     const bool test = opt.autotest > 0;
     rng.seed(opt.seed);
 
-    // assets live next to the binary, or in the working directory
-    gAssetRoot = std::string(GetApplicationDirectory()) + "assets/";
-    if (!FileExists((gAssetRoot + "models/track-straight.glb").c_str())) gAssetRoot = "assets/";
+    gAssetRoot = platformAssetRoot();
+    const bool android = isAndroid();
+    const bool touchUI = android || opt.touch;
 
-    std::string dd = dataDir();
+    std::string dd = android ? "" : platformDataDir();
     Prefs prefs;
     prefs.path = test ? "" : dd + "settings.txt";
     if (!test) prefs.load();
@@ -123,11 +110,18 @@ int main(int argc, char **argv) {
     if (!test) rec.load();
 
     SetTraceLogLevel(LOG_WARNING);
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE | (test ? 0 : FLAG_VSYNC_HINT));
-    InitWindow(opt.w, opt.h, "Street Rats");
+    // no MSAA on Android: some GPUs have no multisampled config and the window would fail
+    SetConfigFlags((android ? 0 : FLAG_MSAA_4X_HINT) | FLAG_WINDOW_RESIZABLE | (test ? 0 : FLAG_VSYNC_HINT));
+    InitWindow(android ? 0 : opt.w, android ? 0 : opt.h, "Street Rats");
+    platformInit();
     SetExitKey(KEY_NULL);
-    if (!test) SetTargetFPS(GetMonitorRefreshRate(GetCurrentMonitor()) > 0 ? GetMonitorRefreshRate(GetCurrentMonitor()) : 60);
-    if (prefs.fullscreen && !opt.windowed && !test) ToggleBorderlessWindowed();
+    if (android) {  // the internal data path is only known once the activity exists
+        dd = platformDataDir();
+        prefs.path = dd + "settings.txt"; prefs.load();
+        rec.path = dd + "records.txt"; rec.load();
+    }
+    if (!test) SetTargetFPS(android ? 60 : (GetMonitorRefreshRate(GetCurrentMonitor()) > 0 ? GetMonitorRefreshRate(GetCurrentMonitor()) : 60));
+    if (prefs.fullscreen && !opt.windowed && !test && !android) ToggleBorderlessWindowed();
 
     gFont = LoadFontEx(assetPath("fonts/NotoSans-Bold.ttf").c_str(), 96, nullptr, 0);
     SetTextureFilter(gFont.texture, TEXTURE_FILTER_BILINEAR);
@@ -149,6 +143,8 @@ int main(int argc, char **argv) {
     enum { ST_MENU, ST_RACE } state = test ? ST_RACE : ST_MENU;
     bool paused = false, snapCam = true, newBestLap = false, newBestScore = false, recorded = false;
     float steerKey = 0;
+    TouchControls touch;
+    CarInput touchIn;
     Vector2 lastMouse = GetMousePosition();
     auto startRace = [&]() {
         game.set = prefs.race;
@@ -227,13 +223,39 @@ int main(int argc, char **argv) {
             rd.followCar(*lead, demo.tr, 0, dt, snapCam);
             snapCam = false;
         } else {
-            bool pauseKey = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P) || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT));
+            bool pauseKey = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_BACK) ||
+                            (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT)) || platformInBackground();
+            if (touchUI && !paused && game.phase != P_RESULTS) {
+                if (test) {  // the bot presses the on-screen buttons like a thumb would
+                    touch.layout();
+                    touch.useFake = true;
+                    touch.fake.clear();
+                    CarInput b = game.phase == P_COUNTDOWN ? CarInput{} : aiDrive(game.player(), game.tr, game.cars, nullptr, dt);
+                    static float tapT = 0;
+                    tapT = fmodf(tapT + dt, 0.15f);
+                    auto ctr = [](Rectangle r) { return Vector2{r.x + r.width / 2, r.y + r.height / 2}; };
+                    if (fabsf(b.steer) > 0.08f && tapT < fabsf(b.steer) * 0.15f) touch.fake.push_back(ctr(b.steer > 0 ? touch.right : touch.left));
+                    if (b.brake > 0.3f) touch.fake.push_back(ctr(touch.brake));
+                    if (b.handbrake) touch.fake.push_back(ctr(touch.drift));
+                    if (b.nitro) touch.fake.push_back(ctr(touch.nitro));
+                }
+                CarInput t = touch.read(dt);
+                if (touch.pausePressed) pauseKey = true;
+                touchIn = t;
+            }
             if (!paused && pauseKey && game.phase != P_RESULTS && !test) { paused = true; menu.sel = 0; mi = MenuInput(); }
             if (!paused) {
                 CarInput in = readDriving(dt, steerKey);
+                if (touchUI && (android || test || GetTouchPointCount() > 0)) {  // touch drives; keys still work on a desktop
+                    in.steer = fabsf(in.steer) > fabsf(touchIn.steer) ? in.steer : touchIn.steer;
+                    in.throttle = std::max(in.throttle, touchIn.throttle) * (touchIn.brake > 0 ? 0.f : 1.f);
+                    in.brake = std::max(in.brake, touchIn.brake);
+                    in.handbrake = in.handbrake || touchIn.handbrake;
+                    in.nitro = in.nitro || touchIn.nitro;
+                }
                 if ((IsKeyPressed(KEY_R) || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_FACE_UP))) && game.phase == P_RACE)
                     game.resetCar(game.player());
-                if (test) {
+                if (test && !touchUI) {
                     Car &pl = game.player();
                     pl.aiDrifter = true;
                     in = game.phase == P_COUNTDOWN ? CarInput{1, 0, 0, false, false} : aiDrive(pl, game.tr, game.cars, nullptr, dt);
@@ -248,6 +270,7 @@ int main(int argc, char **argv) {
                         in.brake = in.brake > 0.3f ? 1.f : 0.f;
                     }
                 }
+                if (test && touchUI) game.player().aiDrifter = true;
                 game.update(dt, in, false);
                 if (test) {  // the bot's input must be what the game used
                     if (game.ev.nitroStart) st.nitroUses++;
@@ -281,7 +304,8 @@ int main(int argc, char **argv) {
             if (a == MA_FULLSCREEN) ToggleBorderlessWindowed();
         } else {
             rd.draw(game, false);
-            if (game.phase != P_RESULTS) drawHUD(game, false);
+            if (game.phase != P_RESULTS) drawHUD(game, touchUI);
+            if (touchUI && !paused && game.phase != P_RESULTS) touch.draw(game.player(), game.phase == P_COUNTDOWN);
             if (paused) {
                 MenuAct a = menu.pause(mi, game);
                 if (mi.confirm || mi.click || mi.up || mi.down) audio.click();
@@ -345,7 +369,7 @@ int main(int argc, char **argv) {
                 BeginDrawing();
                 ClearBackground(BLACK);
                 rd.draw(game, false);
-                drawHUD(game, false);
+                drawHUD(game, touchUI);
                 MenuInput none;
                 menu.pause(none, game);
                 EndDrawing();

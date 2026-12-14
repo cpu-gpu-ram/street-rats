@@ -379,7 +379,8 @@ void drawHUD(const Game &g, bool touch) {
     minimap(g, sw - 250 * k, 20 * k, 230 * k, 175 * k);
 
     // speedo + nitro (bottom right; on touch screens move up above the pedals)
-    float bx = sw - 140 * k, by = sh - (touch ? 300 : 120) * k;
+    // touch: the thumbs own both bottom corners, so the speedo sits between them
+    float bx = touch ? cx : sw - 140 * k, by = sh - 120 * k;
     float kmh = spd * KMH;
     DrawRing({bx, by}, 78 * k, 90 * k, 135, 405, 48, fadeC(C_WHITE, 0.15f));
     float frac = clampf(spd / 38.f, 0, 1);
@@ -419,7 +420,7 @@ void drawHUD(const Game &g, bool touch) {
     // live drift counter
     if (g.driftPts > 1) {
         std::string s = "DRIFT " + commas((long long)g.driftPts) + (g.driftMult > 1 ? "  x" + std::to_string(g.driftMult) : "");
-        text(s, cx, sh * 0.70f, 40 * k, C_PINK, 1);
+        text(s, cx, sh * (touch ? 0.58f : 0.70f), 40 * k, C_PINK, 1);
     }
 
     // popups

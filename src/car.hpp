@@ -65,5 +65,12 @@ struct Car {
     bool updateLaps(const Track &tr);
 };
 
+// Digital steering (keys, touch buttons) eases in so the car doesn't twitch; letting go centres quickly.
+inline float keySteer(float target, float &state, float dt) {
+    float rate = target == 0 ? 14.f : (signf(target) != signf(state) ? 16.f : 10.f);
+    state = approach(state, target, rate, dt);
+    return state;
+}
+
 // Drive along the racing line. chase: a car to hunt down (cops), or null.
 CarInput aiDrive(Car &c, const Track &tr, const std::vector<Car> &cars, const Car *chase, float dt);
