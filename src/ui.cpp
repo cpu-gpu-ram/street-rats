@@ -40,10 +40,11 @@ void Records::save() const {
 }
 void Prefs::load() {
     std::ifstream f(path);
-    int cops = 1, fs = 0;
+    int cops = 1, fs = 0, traffic = 1;
     if (f >> race.laps >> race.rivals >> race.car >> race.difficulty >> cops >> volume >> fs) {
         race.cops = cops != 0;
         fullscreen = fs != 0;
+        if (f >> traffic) race.traffic = traffic != 0;
     }
     race.laps = std::max(1, std::min(5, race.laps));
     race.rivals = std::max(0, std::min(3, race.rivals));
@@ -55,7 +56,7 @@ void Prefs::save() const {
     if (path.empty()) return;
     std::ofstream f(path);
     f << race.laps << " " << race.rivals << " " << race.car << " " << race.difficulty << " " << race.cops << " " << volume << " "
-      << fullscreen << "\n";
+      << fullscreen << " " << race.traffic << "\n";
 }
 
 // ------------------------------------------------------------------ generic list
@@ -130,7 +131,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
     if (screen == SC_MAIN) {
         dim(0.35f);
         title("STREET RATS", 70 * k, 110);
-        text("night-time street racing", cx, 190 * k, 26 * k, C_CYAN, 1);
+        text("street racing after sundown", cx, 190 * k, 26 * k, C_CYAN, 1);
         std::vector<Row> rows = {{"RACE"}, {"CAR: " + std::string(SPECS[p.race.car].name)}, {"SETTINGS"}, {"HOW TO PLAY"}};
         if (desktop) rows.push_back({"QUIT", "", C_PINK});
         int h = list(in, sel, rows, cx, 270 * k, 420 * k, delta);
@@ -190,6 +191,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         std::vector<Row> rows = {{"Laps", std::to_string(p.race.laps)},
                                  {"Rivals", std::to_string(p.race.rivals)},
                                  {"Cops", p.race.cops ? "ON" : "OFF"},
+                                 {"Traffic", p.race.traffic ? "ON" : "OFF"},
                                  {"Rival skill", diff[p.race.difficulty]},
                                  {"Volume", std::to_string(p.volume * 10) + "%"}};
         if (desktop) rows.push_back({"Fullscreen", p.fullscreen ? "ON" : "OFF"});
@@ -200,9 +202,10 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
                 case 0: p.race.laps = (p.race.laps + delta + 4) % 5 + 1; break;
                 case 1: p.race.rivals = (p.race.rivals + delta + 4) % 4; break;
                 case 2: p.race.cops = !p.race.cops; break;
-                case 3: p.race.difficulty = (p.race.difficulty + delta + 3) % 3; break;
-                case 4: p.volume = std::max(0, std::min(10, p.volume + delta)); break;
-                case 5: if (desktop) { p.fullscreen = !p.fullscreen; act = MA_FULLSCREEN; } break;
+                case 3: p.race.traffic = !p.race.traffic; break;
+                case 4: p.race.difficulty = (p.race.difficulty + delta + 3) % 3; break;
+                case 5: p.volume = std::max(0, std::min(10, p.volume + delta)); break;
+                case 6: if (desktop) { p.fullscreen = !p.fullscreen; act = MA_FULLSCREEN; } break;
             }
             p.save();
         }
@@ -264,7 +267,7 @@ MenuAct Menu::results(MenuInput &in, const Game &g, bool newBestLap, bool newBes
 
     // standings
     std::vector<const Car *> r;
-    for (auto &c : g.cars) if (c.role != R_COP) r.push_back(&c);
+    for (auto &c : g.cars) if (c.isRacer()) r.push_back(&c);
     std::sort(r.begin(), r.end(), [](const Car *a, const Car *b) { return a->place < b->place; });
     float x = cx - 560 * k, y = 160 * k;
     text("POS", x, y, 20 * k, fadeC(C_WHITE, 0.5f));
@@ -332,6 +335,7 @@ static void minimap(const Game &g, float x, float y, float w, float h) {
         const Car &c = g.cars[i];
         Color col = c.role == R_PLAYER ? C_YELLOW : c.role == R_COP ? (fmodf(g.t * 4, 1.f) < 0.5f ? C_RED : C_BLUE) : C_WHITE;
         if (c.role == R_COP && c.patrol) col = {120, 140, 255, 255};
+        if (c.role == R_TRAFFIC) col = fadeC(C_WHITE, 0.35f);
         DrawCircleV(P(c.p), (c.role == R_PLAYER ? 5.5f : 4.f) * k, col);
     }
 }

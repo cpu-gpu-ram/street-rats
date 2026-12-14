@@ -196,8 +196,8 @@ int main(int argc, char **argv) {
             if (demo.phase == P_RESULTS || demo.raceT > 200) demo.newRace();
             // follow whoever leads the background race
             const Car *lead = &demo.cars[0];
-            for (auto &c : demo.cars) if (c.role != R_COP && c.place == 1) lead = &c;
-            rd.followCar(*lead, 0, dt, snapCam);
+            for (auto &c : demo.cars) if (c.isRacer() && c.place == 1) lead = &c;
+            rd.followCar(*lead, demo.tr, 0, dt, snapCam);
             snapCam = false;
         } else {
             bool pauseKey = IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_P) || (IsGamepadAvailable(0) && IsGamepadButtonPressed(0, GAMEPAD_BUTTON_MIDDLE_RIGHT));
@@ -216,7 +216,7 @@ int main(int argc, char **argv) {
                     if (game.ev.nitroStart) st.nitroUses++;
                 }
             }
-            rd.followCar(game.player(), game.shake, paused ? 0 : dt, snapCam);
+            rd.followCar(game.player(), game.tr, game.shake, paused ? 0 : dt, snapCam);
             snapCam = false;
             if (game.phase == P_RESULTS && !recorded && !test) {
                 recorded = true;
@@ -278,7 +278,7 @@ int main(int argc, char **argv) {
                     if (!st.wallFail) printf("  FAIL: car %zu (%s) is %.1f from the centre line, past the barrier\n", i, c.name.c_str(), c.lat);
                     st.wallFail = true;
                 }
-                if (c.role != R_COP && game.phase == P_RACE && !c.finished) {
+                if (c.isRacer() && game.phase == P_RACE && !c.finished) {
                     float d = c.raceDist(L);
                     if (d > lastProgress[i] + 5) { lastProgress[i] = d; progressT[i] = 0; }
                     else progressT[i] += dt;
@@ -310,7 +310,7 @@ int main(int argc, char **argv) {
                 if (pl.finished) { st.finishes++; st.places[std::min(4, pl.place)]++; if (pl.place == 1) st.wins++; }
                 st.drift += game.driftTotal;
                 for (auto &c : game.cars) {
-                    if (c.role == R_COP || c.bestLap <= 0) continue;
+                    if (!c.isRacer() || c.bestLap <= 0) continue;
                     if (st.bestLap == 0 || c.bestLap < st.bestLap) st.bestLap = c.bestLap;
                     st.worstLap = std::max(st.worstLap, c.bestLap);
                     if (c.bestLap < 12.f && !st.lapFail) { printf("  FAIL: %s lapped in %.1f s (impossible)\n", c.name.c_str(), c.bestLap); st.lapFail = true; }

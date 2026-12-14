@@ -129,7 +129,7 @@ void Renderer::unload() {
     UnloadShader(lit);
 }
 
-void Renderer::followCar(const Car &c, float shake, float dt, bool snap) {
+void Renderer::followCar(const Car &c, const Track &tr, float shake, float dt, bool snap) {
     float spd = c.speed();
     float travel = spd > 3 && c.fwdSpeed() > 0 ? yawOf(c.v) : c.yaw;
     float want = c.yaw + wrapAngle(travel - c.yaw) * 0.4f;  // in a drift, look partly along the slide
@@ -138,6 +138,9 @@ void Renderer::followCar(const Car &c, float shake, float dt, bool snap) {
     float back = 6.3f + spd * 0.06f + (c.nitroOn ? 1.2f : 0.f);
     float h = 2.5f + spd * 0.016f;
     Vector2 b = c.p - fwdOf(camYaw) * back;
+    // keep the camera between the barriers so it never ends up inside a wall or a tree
+    TrackPos tp = tr.project(b, c.hint);
+    if (fabsf(tp.lat) > WALL - 1.2f) b = tp.c + rightOfDir(tp.t) * (signf(tp.lat) * (WALL - 1.2f));
     Vector3 wantPos = {b.x, h, b.y};
     if (snap) camPos = wantPos;
     camPos = Vector3Lerp(camPos, wantPos, 1 - expf(-10.f * dt));
@@ -218,6 +221,7 @@ void Renderer::draw(const Game &g, bool lowDetail) {
     rlEnd();
     rlSetTexture(0);
     rlDrawRenderBatchActive();
+    rlEnableDepthMask();
 
     // particles
     for (auto &p : g.parts) {

@@ -16,7 +16,7 @@ void Game::init() {
 
 int Game::racerCount() const {
     int n = 0;
-    for (auto &c : cars) n += c.role != R_COP;
+    for (auto &c : cars) n += c.isRacer();
     return n;
 }
 
@@ -71,6 +71,8 @@ void Game::newRace() {
         spawnCop(tr.length * 0.32f, 3.f, true, 10);
         spawnCop(tr.length * 0.71f, 3.f, true, 10);
     }
+    if (set.traffic)
+        for (int i = 0; i < 5; i++) spawnTraffic(tr.length * (0.12f + i * 0.17f));
     contactT.assign(16, 99.f);
     nearCand.assign(16, 0);
     lastWheel.assign(16, {V(0, 0), V(0, 0)});
@@ -79,11 +81,11 @@ void Game::newRace() {
 }
 
 void Game::spawnCop(float s, float lat, bool patrol, float speed) {
-    if (cars.size() >= 12) return;
+    if (cars.size() >= 15) return;
     Car c = makeCar(R_COP, M_PURPLE, COP_TINT, "COP");
-    c.spec.top = 30.5f + set.difficulty * 0.5f;
+    c.spec.top = 29.f + set.difficulty * 0.5f + heat * 0.5f;
     c.spec.accel = 17.f;
-    c.aiSkill = 1.0f;
+    c.aiSkill = 0.9f;
     c.patrol = patrol;
     c.aiLane = lat;
     c.nitro = 1;
@@ -92,6 +94,41 @@ void Game::spawnCop(float s, float lat, bool patrol, float speed) {
     c.v = t * speed;
     c.lap = 0;
     cars.push_back(c);
+}
+
+void Game::spawnTraffic(float s) {
+    static const Color tints[] = {{210, 210, 220, 255}, {170, 200, 255, 255}, {255, 225, 180, 255}, {190, 255, 210, 255}, {230, 190, 230, 255}};
+    Car c = makeCar(R_TRAFFIC, irand(M_RED, M_PURPLE), tints[irand(0, 4)], "TRAFFIC");
+    c.patrol = true;
+    c.cruise = frand(8.f, 12.f);
+    c.aiLane = frand(-4.f, 4.f);
+    c.aiSkill = 0.8f;
+    Vector2 t = tr.tangentAt(s);
+    c.place3(tr.pointAt(s) + rightOfDir(t) * c.aiLane, yawOf(t), tr);
+    c.v = t * c.cruise;
+    c.lap = 0;
+    cars.push_back(c);
+}
+
+// keep the traffic around the player: cars left far behind reappear well ahead, out of view
+void Game::traffic(float dt) {
+    (void)dt;
+    const Car &pl = cars[0];
+    for (auto &c : cars) {
+        if (c.role != R_TRAFFIC) continue;
+        float ds = tr.deltaS(pl.s, c.s);
+        if (ds < -70 && dist(c.p, pl.p) > 60) {
+            float s = pl.s + frand(110, 190);
+            Vector2 t = tr.tangentAt(s);
+            c.aiLane = frand(-4.f, 4.f);
+            c.p = tr.pointAt(s) + rightOfDir(t) * c.aiLane;
+            c.yaw = yawOf(t);
+            c.v = t * c.cruise;
+            c.hint = -1;
+            TrackPos tp = tr.project(c.p, -1);
+            c.hint = tp.i; c.s = c.prevS = tp.s; c.lat = tp.lat;
+        }
+    }
 }
 
 void Game::resetCar(Car &c) {
@@ -132,7 +169,7 @@ void Game::update(float dt, CarInput playerIn, bool botPlayer) {
             in = playerIn;
         } else if (racing || phase == P_BUSTED || phase == P_RESULTS) {
             const Car *chase = (c.role == R_COP && pursuit && !c.patrol) ? &cars[0] : nullptr;
-            if (c.finished || (i == 0 && phase != P_RACE)) c.patrol = true;  // cruise after the flag
+            if (c.finished || (i == 0 && phase != P_RACE)) { c.patrol = true; c.cruise = 14; }  // cruise after the flag
             in = aiDrive(c, tr, cars, chase, dt);
             if (phase == P_BUSTED && i == 0) in = CarInput{0, 1, 0, false, false};
         }
@@ -145,9 +182,10 @@ void Game::update(float dt, CarInput playerIn, bool botPlayer) {
         if (i == 0) lastPlayerIn = in;
         if (c.role == R_RIVAL) c.nitro = std::min(1.f, c.nitro + dt * 0.025f);
         if (c.role == R_COP) c.nitro = std::min(1.f, c.nitro + dt * 0.05f);
+        if (c.role == R_TRAFFIC) c.nitro = 0;
         if (c.stuckT > 6.f) { resetCar(c); }
 
-        if (c.role != R_COP && !frozen && c.updateLaps(tr)) {
+        if (c.isRacer() && !frozen && c.updateLaps(tr)) {
             float lt = raceT - c.lapStart;
             if (c.lap >= 1) {
                 c.lastLap = lt;
@@ -180,6 +218,7 @@ void Game::update(float dt, CarInput playerIn, bool botPlayer) {
     if (!frozen) {
         collideCars();
         if (set.cops && phase == P_RACE) police(dt);
+        if (set.traffic) traffic(dt);
         if (phase == P_RACE) playerScoring(dt);
     }
     rankRacers();
@@ -199,7 +238,7 @@ void Game::update(float dt, CarInput playerIn, bool botPlayer) {
 
 void Game::rankRacers() {
     std::vector<Car *> r;
-    for (auto &c : cars) if (c.role != R_COP) r.push_back(&c);
+    for (auto &c : cars) if (c.isRacer()) r.push_back(&c);
     float L = tr.length;
     std::stable_sort(r.begin(), r.end(), [L](Car *a, Car *b) {
         if (a->finished != b->finished) return a->finished;
@@ -381,7 +420,7 @@ void Game::effects(float dt) {
     for (auto &p : parts) {
         p.life -= dt;
         p.p = Vector3Add(p.p, Vector3Scale(p.v, dt));
-        if (p.kind == 0) { p.size += dt * 1.6f; p.v = Vector3Scale(p.v, expf(-2 * dt)); }
+        if (p.kind == 0) { p.size += dt * 0.9f; p.v = Vector3Scale(p.v, expf(-2 * dt)); }
         else p.v.y -= 9.8f * dt;
     }
     parts.erase(std::remove_if(parts.begin(), parts.end(), [](const Particle &p) { return p.life <= 0; }), parts.end());
@@ -406,9 +445,9 @@ void Game::effects(float dt) {
                     skids.push_back({a - side, a + side, b - side, b + side, 12.f});
                 }
             }
-            if (c.drifting && chance(std::min(1.f, dt * 40))) {
+            if (c.drifting && chance(std::min(1.f, dt * 22))) {
                 Vector2 wp = w[irand(0, 1)];
-                parts.push_back({V3(wp, 0.3f), {frand(-1, 1), frand(0.6f, 1.4f), frand(-1, 1)}, 1.1f, 1.1f, 0.6f, {235, 230, 240, 150}, 0});
+                parts.push_back({V3(wp, 0.25f), {frand(-0.8f, 0.8f), frand(0.4f, 1.0f), frand(-0.8f, 0.8f)}, 0.9f, 0.9f, 0.35f, {235, 230, 240, 95}, 0});
             }
         }
         skidOn[i] = marking;

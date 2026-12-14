@@ -24,7 +24,7 @@ struct Renderer {
 
     bool load();
     void unload();
-    void followCar(const Car &c, float shake, float dt, bool snap);
+    void followCar(const Car &c, const Track &tr, float shake, float dt, bool snap);
     void draw(const Game &g, bool lowDetail);
     void drawCar(const Car &c, float t) const;
 };

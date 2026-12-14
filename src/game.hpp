@@ -9,7 +9,7 @@ enum Phase { P_COUNTDOWN, P_RACE, P_FINISHED, P_BUSTED, P_RESULTS };
 
 struct RaceSettings {
     int laps = 3, rivals = 3, car = M_RED, difficulty = 1;  // difficulty 0 easy, 1 normal, 2 hard
-    bool cops = true;
+    bool cops = true, traffic = true;
 };
 
 struct Particle { Vector3 p, v; float life, max, size; Color c; int kind; };  // kind 0 smoke, 1 spark
@@ -66,6 +66,8 @@ struct Game {
   private:
     Car makeCar(int role, int model, Color tint, const std::string &name);
     void spawnCop(float s, float lat, bool patrol, float speed);
+    void spawnTraffic(float s);
+    void traffic(float dt);
     void collideCars();
     void police(float dt);
     void playerScoring(float dt);

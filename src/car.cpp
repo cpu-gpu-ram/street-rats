@@ -148,7 +148,7 @@ CarInput aiDrive(Car &c, const Track &tr, const std::vector<Car> &cars, const Ca
         if (fabsf(ds) < 40 && dist(c.p, chase->p) < 30) target = chase->p + chase->v * 0.35f;  // ram it
         if (ds > 15) vT = std::min(vT * 1.1f, 1e9f);  // still chasing: push the corners a little
     }
-    if (c.patrol) vT = std::min(vT, 12.f);
+    if (c.patrol) vT = std::min(vT, c.cruise);
 
     float err = wrapAngle(yawOf(target - c.p) - c.yaw);
     in.steer = clampf(-err * 2.4f + c.yawRate * 0.2f, -1, 1);

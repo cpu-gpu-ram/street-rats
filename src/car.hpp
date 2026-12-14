@@ -16,7 +16,7 @@ struct CarSpec {
 };
 extern const CarSpec SPECS[M_COUNT];
 
-enum Role { R_PLAYER, R_RIVAL, R_COP };
+enum Role { R_PLAYER, R_RIVAL, R_COP, R_TRAFFIC };
 
 struct Car {
     // identity
@@ -51,7 +51,9 @@ struct Car {
 
     // AI
     float aiLane = 0, aiSkill = 1, stuckT = 0, reverseT = 0;
-    bool patrol = false;   // cops: cruising, lights off
+    bool patrol = false;   // cops: cruising, lights off; traffic always
+    float cruise = 12;     // speed while patrolling
+    bool isRacer() const { return role == R_PLAYER || role == R_RIVAL; }
     bool aiDrifter = false;  // throws the car into tight bends with the handbrake
 
     float speed() const { return len(v); }
