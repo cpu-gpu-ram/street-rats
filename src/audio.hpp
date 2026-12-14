@@ -1,17 +1,19 @@
-// Engine and tyre loops from the Kenney kit, plus synthesised siren, beeps and nitro whoosh.
+// Sound: the player's engine (a gearbox, a character per engine type, turbo, backfires), the engines
+// of nearby cars with doppler and stereo pan, tyres, wind, nitro, barrier scrape, sirens, horns,
+// crashes, race jingles and menu clicks. Everything except the Kenney loops is synthesised at start-up
+// or live in an audio-thread callback.
 #pragma once
 #include "game.hpp"
 
 struct Audio {
     bool ok = false;
-    Music engine{}, engineBike{}, skid{};
-    Sound impact{}, impactAlias[3]{}, beep{}, go{}, whoosh{}, siren{}, chime{}, bustS{};
     float master = 0.8f;
-    int nextImpact = 0;
 
     void load();
     void unload();
-    // active: a race is on screen (engine runs); paused: silence the loops
+    // active: a race is on screen (engines run); paused: silence the loops
     void update(const Game &g, float dt, bool active, bool paused);
-    void click();
+    void uiMove();
+    void uiSelect();
+    void uiBack();
 };

@@ -1,6 +1,8 @@
 #include "ui.hpp"
 
 #include <fstream>
+#include <map>
+#include <sstream>
 
 #include "rlgl.h"
 
@@ -16,6 +18,8 @@ void text(const std::string &s, float x, float y, float size, Color c, int align
     DrawTextEx(gFont, s.c_str(), {roundf(x), roundf(y)}, size, size * 0.02f, c);
 }
 
+static float textW(const std::string &s, float size) { return MeasureTextEx(gFont, s.c_str(), size, size * 0.02f).x; }
+
 std::string lapTime(float t) {
     if (t <= 0) return "--:--.--";
     int m = (int)(t / 60);
@@ -30,53 +34,219 @@ static std::string commas(long long v) {
     return s;
 }
 
-// ------------------------------------------------------------------ records and prefs
-void Records::load() {
+// ------------------------------------------------------------------ records and prefs (key=value files)
+static std::map<std::string, std::string> readKV(const std::string &path, bool &oldFormat, std::string &raw) {
+    std::map<std::string, std::string> kv;
     std::ifstream f(path);
-    f >> bestLap >> bestScore >> races >> wins;
+    std::stringstream ss;
+    ss << f.rdbuf();
+    raw = ss.str();
+    oldFormat = !raw.empty() && raw.find('=') == std::string::npos;
+    std::istringstream lines(raw);
+    std::string line;
+    while (std::getline(lines, line)) {
+        size_t eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        kv[line.substr(0, eq)] = line.substr(eq + 1);
+    }
+    return kv;
 }
+
+void Records::load() {
+    bool old = false;
+    std::string raw;
+    auto kv = readKV(path, old, raw);
+    if (old) {  // version 0.1: "bestLap bestScore races wins", all on the dusk circuit
+        std::istringstream f(raw);
+        f >> bestLap[0] >> bestScore >> races >> wins;
+        return;
+    }
+    if (kv.count("races")) races = atoi(kv["races"].c_str());
+    if (kv.count("wins")) wins = atoi(kv["wins"].c_str());
+    if (kv.count("score")) bestScore = atoll(kv["score"].c_str());
+    for (int i = 0; i < NUM_TRACKS; i++) {
+        auto it = kv.find("lap." + std::to_string(i));
+        if (it == kv.end()) continue;
+        std::istringstream f(it->second);
+        f >> bestLap[i];
+        std::getline(f >> std::ws, bestLapCar[i]);
+    }
+}
+
 void Records::save() const {
     if (path.empty()) return;
     std::ofstream f(path);
-    f << bestLap << " " << bestScore << " " << races << " " << wins << "\n";
+    f << "races=" << races << "\nwins=" << wins << "\nscore=" << bestScore << "\n";
+    for (int i = 0; i < NUM_TRACKS; i++)
+        if (bestLap[i] > 0) f << "lap." << i << "=" << bestLap[i] << " " << bestLapCar[i] << "\n";
 }
+
 void Prefs::load() {
-    std::ifstream f(path);
-    int cops = 1, fs = 0, traffic = 1;
-    if (f >> race.laps >> race.rivals >> race.car >> race.difficulty >> cops >> volume >> fs) {
-        race.cops = cops != 0;
-        fullscreen = fs != 0;
-        if (f >> traffic) race.traffic = traffic != 0;
+    bool old = false;
+    std::string raw;
+    auto kv = readKV(path, old, raw);
+    if (old) {  // version 0.1: "laps rivals car difficulty cops volume fullscreen traffic"
+        std::istringstream f(raw);
+        int cops = 1, fs = 0, traffic = 1, diff = 1;
+        if (f >> race.laps >> race.rivals >> race.car >> diff >> cops >> volume >> fs) {
+            race.cops = cops != 0;
+            fullscreen = fs != 0;
+            if (f >> traffic) race.traffic = traffic ? TR_TWOWAY : TR_OFF;
+            static const int map[3] = {3, 5, 8};
+            race.ai = map[std::max(0, std::min(2, diff))];
+        }
+    } else {
+        auto geti = [&](const char *k, int &v) { if (kv.count(k)) v = atoi(kv[k].c_str()); };
+        auto getb = [&](const char *k, bool &v) { if (kv.count(k)) v = atoi(kv[k].c_str()) != 0; };
+        geti("laps", race.laps); geti("rivals", race.rivals); geti("car", race.car); geti("track", race.track);
+        geti("ai", race.ai); getb("cops", race.cops); geti("traffic", race.traffic); geti("density", race.density);
+        getb("drive_left", race.driveLeft); geti("volume", volume); getb("fullscreen", fullscreen); getb("rumble", rumble);
+        geti("camera", camera);
     }
     race.laps = std::max(1, std::min(5, race.laps));
-    race.rivals = std::max(0, std::min(3, race.rivals));
-    race.car = std::max(0, std::min(M_COUNT - 1, race.car));
-    race.difficulty = std::max(0, std::min(2, race.difficulty));
+    race.rivals = std::max(0, std::min(5, race.rivals));
+    race.car = std::max(0, std::min(NUM_CARS - 1, race.car));
+    race.track = std::max(0, std::min(NUM_TRACKS - 1, race.track));
+    race.ai = std::max(1, std::min(10, race.ai));
+    race.traffic = std::max(0, std::min(2, race.traffic));
+    race.density = std::max(0, std::min(2, race.density));
     volume = std::max(0, std::min(10, volume));
+    camera = std::max(0, std::min(CAM_COUNT - 1, camera));
 }
+
 void Prefs::save() const {
     if (path.empty()) return;
     std::ofstream f(path);
-    f << race.laps << " " << race.rivals << " " << race.car << " " << race.difficulty << " " << race.cops << " " << volume << " "
-      << fullscreen << " " << race.traffic << "\n";
+    f << "laps=" << race.laps << "\nrivals=" << race.rivals << "\ncar=" << race.car << "\ntrack=" << race.track << "\nai=" << race.ai
+      << "\ncops=" << race.cops << "\ntraffic=" << race.traffic << "\ndensity=" << race.density << "\ndrive_left=" << race.driveLeft
+      << "\nvolume=" << volume << "\nfullscreen=" << fullscreen << "\nrumble=" << rumble << "\ncamera=" << camera << "\n";
+}
+
+// ------------------------------------------------------------------ button prompts
+static void keyCap(const std::string &label, float x, float y, float size) {
+    float k = size / 22.f, w = std::max(size * 1.3f, textW(label, size * 0.72f) + 12 * k);
+    Rectangle r = {x, y - size * 0.62f, w, size * 1.24f};
+    DrawRectangleRounded(r, 0.3f, 6, {20, 16, 40, 220});
+    DrawRectangleRoundedLinesEx(r, 0.3f, 6, 1.5f * k, fadeC(C_WHITE, 0.7f));
+    text(label, x + w / 2, y - size * 0.44f, size * 0.72f, C_WHITE, 1);
+}
+static float keyCapW(const std::string &label, float size) {
+    float k = size / 22.f;
+    return std::max(size * 1.3f, textW(label, size * 0.72f) + 12 * k);
+}
+
+// pad: a GAMEPAD_BUTTON_*, or 100 left stick, 101 d-pad
+static float padGlyphW(int b, float size) {
+    if (b == GAMEPAD_BUTTON_RIGHT_FACE_DOWN || b == GAMEPAD_BUTTON_RIGHT_FACE_RIGHT || b == GAMEPAD_BUTTON_RIGHT_FACE_LEFT ||
+        b == GAMEPAD_BUTTON_RIGHT_FACE_UP || b == 100 || b == 101)
+        return size * 1.24f;
+    return size * 1.9f;
+}
+static void padGlyph(int b, float x, float y, float size) {
+    float r = size * 0.62f, cx = x + r, k = size / 22.f;
+    int st = gInput.padStyle;
+    auto face = [&](Color col, const char *xbox, const char *nin, int shape) {
+        DrawCircleV({cx, y}, r, {20, 16, 40, 230});
+        DrawRing({cx, y}, r - 1.8f * k, r, 0, 360, 24, col);
+        if (st == PAD_PLAYSTATION) {
+            float q = r * 0.45f;
+            if (shape == 0) { DrawLineEx({cx - q, y - q}, {cx + q, y + q}, 2.4f * k, col); DrawLineEx({cx - q, y + q}, {cx + q, y - q}, 2.4f * k, col); }
+            else if (shape == 1) DrawRing({cx, y}, q * 0.75f, q * 1.05f, 0, 360, 20, col);
+            else if (shape == 2) DrawRectangleLinesEx({cx - q * 0.85f, y - q * 0.85f, q * 1.7f, q * 1.7f}, 2.2f * k, col);
+            else { Vector2 a = {cx, y - q}, b2 = {cx - q, y + q * 0.75f}, c = {cx + q, y + q * 0.75f}; DrawLineEx(a, b2, 2.2f * k, col); DrawLineEx(b2, c, 2.2f * k, col); DrawLineEx(c, a, 2.2f * k, col); }
+        } else {
+            text(st == PAD_NINTENDO ? nin : xbox, cx, y - size * 0.42f, size * 0.74f, col, 1);
+        }
+    };
+    auto pill = [&](const char *xbox, const char *ps, const char *nin) {
+        const char *l = st == PAD_PLAYSTATION ? ps : st == PAD_NINTENDO ? nin : xbox;
+        Rectangle rr = {x, y - r, size * 1.9f, 2 * r};
+        DrawRectangleRounded(rr, 0.5f, 8, {20, 16, 40, 230});
+        DrawRectangleRoundedLinesEx(rr, 0.5f, 8, 1.5f * k, fadeC(C_WHITE, 0.75f));
+        text(l, x + size * 0.95f, y - size * 0.36f, size * 0.6f, C_WHITE, 1);
+    };
+    bool ps = st == PAD_PLAYSTATION;
+    switch (b) {
+        case GAMEPAD_BUTTON_RIGHT_FACE_DOWN: face(ps ? Color{120, 160, 255, 255} : C_GREEN, "A", "B", 0); break;
+        case GAMEPAD_BUTTON_RIGHT_FACE_RIGHT: face(ps ? Color{255, 90, 100, 255} : C_RED, "B", "A", 1); break;
+        case GAMEPAD_BUTTON_RIGHT_FACE_LEFT: face(ps ? Color{255, 120, 200, 255} : Color{90, 150, 255, 255}, "X", "Y", 2); break;
+        case GAMEPAD_BUTTON_RIGHT_FACE_UP: face(ps ? Color{90, 230, 170, 255} : C_YELLOW, "Y", "X", 3); break;
+        case GAMEPAD_BUTTON_LEFT_TRIGGER_1: pill("LB", "L1", "L"); break;
+        case GAMEPAD_BUTTON_RIGHT_TRIGGER_1: pill("RB", "R1", "R"); break;
+        case GAMEPAD_BUTTON_LEFT_TRIGGER_2: pill("LT", "L2", "ZL"); break;
+        case GAMEPAD_BUTTON_RIGHT_TRIGGER_2: pill("RT", "R2", "ZR"); break;
+        case GAMEPAD_BUTTON_MIDDLE_RIGHT: pill("MENU", "OPT", "+"); break;
+        case GAMEPAD_BUTTON_MIDDLE_LEFT: pill("VIEW", "SHARE", "-"); break;
+        case 100:
+            DrawCircleV({cx, y}, r, {20, 16, 40, 230});
+            DrawRing({cx, y}, r - 1.8f * k, r, 0, 360, 24, fadeC(C_WHITE, 0.8f));
+            text("L", cx, y - size * 0.42f, size * 0.7f, C_WHITE, 1);
+            break;
+        case 101: {
+            float q = r * 0.42f;
+            DrawRectangleRec({cx - q, y - r * 0.95f, 2 * q, 1.9f * r}, fadeC(C_WHITE, 0.8f));
+            DrawRectangleRec({cx - r * 0.95f, y - q, 1.9f * r, 2 * q}, fadeC(C_WHITE, 0.8f));
+            break;
+        }
+        default: break;
+    }
+}
+
+void hints(const std::vector<Hint> &h, float x, float y, float size) {
+    bool pad = gInput.lastDevice == DEV_PAD && gInput.pad >= 0;
+    bool touch = gInput.lastDevice == DEV_TOUCH;
+    if (touch) return;  // on a touch screen you tap what you see: labels without buttons only add clutter
+    float gap = size * 0.4f, sep = size * 1.3f, total = 0;
+    std::vector<float> ws;
+    for (auto &e : h) {
+        float gw = touch ? 0 : pad ? padGlyphW(e.pad, size) : keyCapW(e.key, size);
+        float w = gw + (gw > 0 ? gap : 0) + textW(e.action, size * 0.85f);
+        ws.push_back(w);
+        total += w;
+    }
+    total += sep * (h.size() - 1);
+    float cx = x - total / 2;
+    for (size_t i = 0; i < h.size(); i++) {
+        float gx = cx;
+        if (!touch) {
+            if (pad) { padGlyph(h[i].pad, gx, y, size); gx += padGlyphW(h[i].pad, size) + gap; }
+            else { keyCap(h[i].key, gx, y, size); gx += keyCapW(h[i].key, size) + gap; }
+        }
+        text(h[i].action, gx, y - size * 0.5f, size * 0.85f, fadeC(C_WHITE, 0.8f));
+        cx += ws[i] + sep;
+    }
+}
+
+void drawToast() {
+    if (gInput.toastT <= 0) return;
+    float k = uiScale(), cx = GetScreenWidth() / 2.f;
+    float a = clampf(gInput.toastT / 0.4f, 0, 1);
+    float w = textW(gInput.toast, 24 * k) + 40 * k;
+    Rectangle r = {cx - w / 2, 14 * k, w, 44 * k};
+    DrawRectangleRounded(r, 0.4f, 8, fadeC({14, 12, 30, 255}, 0.9f * a));
+    DrawRectangleRoundedLinesEx(r, 0.4f, 8, 2 * k, fadeC(C_CYAN, a));
+    text(gInput.toast, cx, r.y + 9 * k, 24 * k, fadeC(C_WHITE, a), 1);
 }
 
 // ------------------------------------------------------------------ generic list
 struct Row {
     std::string label, value;
     Color col = C_WHITE;
-    Row(std::string l, std::string v = "", Color c = C_WHITE) : label(std::move(l)), value(std::move(v)), col(c) {}
+    float bar = -1;  // 0..1 draws a slider
+    Row(std::string l, std::string v = "", Color c = C_WHITE, float b = -1) : label(std::move(l)), value(std::move(v)), col(c), bar(b) {}
 };
 
 // Draws a vertical list and handles keys, mouse and pad. Returns the row confirmed, or -1.
 // delta: -1/+1 when left/right (or a click on the value) changes the selected row's value.
-static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx, float y0, float w, int &delta) {
-    float k = uiScale(), rh = 54 * k, gap = 10 * k;
+static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx, float y0, float w, int &delta, float rowH = 54, float rowGap = 10) {
+    float k = uiScale(), rh = rowH * k, gap = rowGap * k;
     int n = (int)rows.size();
     delta = 0;
+    sel = std::max(0, std::min(n - 1, sel));
     if (in.up) sel = (sel + n - 1) % n;
     if (in.down) sel = (sel + 1) % n;
     int hit = -1;
+    float ts = std::min(26.f, rowH * 0.5f) * k;
     for (int i = 0; i < n; i++) {
         Rectangle r = {cx - w / 2, y0 + i * (rh + gap), w, rh};
         bool over = CheckCollisionPointRec(in.mouse, r);
@@ -91,10 +261,20 @@ static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx,
         DrawRectangleLinesEx(r, hl ? 3 * k : 1.5f * k, hl ? C_PINK : fadeC(C_WHITE, 0.25f));
         if (hl) DrawRectangle((int)r.x, (int)r.y, (int)(6 * k), (int)r.height, C_PINK);
         if (rows[i].value.empty()) {
-            text(rows[i].label, cx, r.y + (rh - 30 * k) / 2, 30 * k, rows[i].col, 1);
+            text(rows[i].label, cx, r.y + (rh - ts * 1.15f) / 2, ts * 1.15f, rows[i].col, 1);
+        } else if (rows[i].bar >= 0) {
+            text(rows[i].label, r.x + 26 * k, r.y + (rh - ts) / 2, ts, rows[i].col);
+            float bw = w * 0.34f, bx = r.x + r.width - 24 * k - bw - textW(rows[i].value, ts) - 18 * k, by = r.y + rh / 2 - 7 * k;
+            for (int s = 0; s < 10; s++) {
+                float sx = bx + s * bw / 10;
+                bool on = (s + 0.5f) / 10.f < rows[i].bar;
+                Color sc = on ? mixC(C_GREEN, C_RED, s / 9.f) : fadeC(C_WHITE, 0.15f);
+                DrawRectangleRec({sx, by, bw / 10 - 3 * k, 14 * k}, sc);
+            }
+            text(rows[i].value, r.x + r.width - 24 * k, r.y + (rh - ts) / 2, ts, hl ? C_YELLOW : C_CYAN, 2);
         } else {
-            text(rows[i].label, r.x + 26 * k, r.y + (rh - 26 * k) / 2, 26 * k, rows[i].col);
-            text("<  " + rows[i].value + "  >", r.x + r.width - 24 * k, r.y + (rh - 26 * k) / 2, 26 * k, hl ? C_YELLOW : C_CYAN, 2);
+            text(rows[i].label, r.x + 26 * k, r.y + (rh - ts) / 2, ts, rows[i].col);
+            text("<  " + rows[i].value + "  >", r.x + r.width - 24 * k, r.y + (rh - ts) / 2, ts, hl ? C_YELLOW : C_CYAN, 2);
         }
     }
     if (in.confirm && hit < 0) {
@@ -115,12 +295,44 @@ static void title(const std::string &s, float y, float size) {
     text(s, cx, y, size * k, C_PINK, 1);
 }
 
-static void statBar(const char *name, float v, float x, float y, float w) {
+static void statBar(const char *name, const std::string &val, float v, float x, float y, float w) {
     float k = uiScale();
-    text(name, x, y, 20 * k, fadeC(C_WHITE, 0.8f));
-    Rectangle r = {x + 130 * k, y + 5 * k, w - 130 * k, 12 * k};
+    text(name, x, y, 19 * k, fadeC(C_WHITE, 0.8f));
+    float lx = x + 112 * k, lw = w - 112 * k - (val.empty() ? 0 : 92 * k);
+    Rectangle r = {lx, y + 5 * k, lw, 12 * k};
     DrawRectangleRec(r, fadeC(C_WHITE, 0.15f));
     DrawRectangleRec({r.x, r.y, r.width * clampf(v, 0.05f, 1), r.height}, C_CYAN);
+    if (!val.empty()) text(val, x + w, y, 19 * k, C_WHITE, 2);
+}
+
+void trackMap(const Track &tr, Rectangle box, float lineW, Color col, bool raceLine) {
+    float sx = box.width / (tr.maxX - tr.minX), sz = box.height / (tr.maxZ - tr.minZ), s = std::min(sx, sz);
+    float ox = box.x + box.width / 2 - (tr.minX + tr.maxX) / 2 * s, oz = box.y + box.height / 2 - (tr.minZ + tr.maxZ) / 2 * s;
+    auto P = [&](Vector2 p) { return Vector2{ox + p.x * s, oz + p.y * s}; };
+    int n = (int)tr.pts.size();
+    for (int i = 0; i < n; i++) DrawLineEx(P(tr.pts[i]), P(tr.pts[(i + 1) % n]), lineW, col);
+    for (int i = 0; i < n; i++) DrawCircleV(P(tr.pts[i]), lineW / 2, col);
+    if (raceLine) {
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            Vector2 a = tr.pts[i] + rightOfDir(tr.tan[i]) * tr.rl[i], b = tr.pts[j] + rightOfDir(tr.tan[j]) * tr.rl[j];
+            DrawLineEx(P(a), P(b), std::max(1.f, lineW * 0.18f), fadeC(C_PINK, 0.9f));
+        }
+    }
+    Vector2 f0 = P(tr.pointAt(0)), t0 = tr.tangentAt(0);
+    Vector2 side = {-t0.y, t0.x};
+    DrawLineEx(f0 - side * (lineW * 0.9f), f0 + side * (lineW * 0.9f), lineW * 0.45f, C_YELLOW);
+}
+
+// stat ranges across the roster, for the bars
+struct StatRange { float lo = 1e9f, hi = -1e9f; void add(float v) { lo = std::min(lo, v); hi = std::max(hi, v); } float of(float v) const { return 0.08f + 0.92f * (v - lo) / std::max(1e-4f, hi - lo); } };
+
+// a small preview of every track, built once
+static Track &previewTrack(int id) {
+    static Track t[NUM_TRACKS];
+    static bool built[NUM_TRACKS] = {};
+    if (!built[id]) { t[id].buildDef(id); built[id] = true; }
+    return t[id];
 }
 
 // ------------------------------------------------------------------ main menu
@@ -129,33 +341,87 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
     t += GetFrameTime();
     int delta = 0;
     MenuAct act = MA_NONE;
+    previewTrack = screen == SC_TRACK ? sel : -1;
 
     if (screen == SC_MAIN) {
         dim(0.35f);
-        title("STREET RATS", 70 * k, 110);
-        text("street racing after sundown", cx, 190 * k, 26 * k, C_CYAN, 1);
-        std::vector<Row> rows = {{"RACE"}, {"CAR: " + std::string(SPECS[p.race.car].name)}, {"SETTINGS"}, {"HOW TO PLAY"}};
+        title("STREET RATS", 34 * k, 100);
+        text("street racing after dark", cx, 146 * k, 26 * k, C_CYAN, 1);
+        std::vector<Row> rows = {{"RACE"}, {"TRACK: " + std::string(TRACKS[p.race.track].name)}, {"CAR: " + std::string(CARS[p.race.car].name)},
+                                 {"RACE SETUP"}, {"OPTIONS"}, {"HOW TO PLAY"}};
         if (desktop) rows.push_back({"QUIT", "", C_PINK});
-        int h = list(in, sel, rows, cx, 270 * k, 420 * k, delta);
+        int h = list(in, sel, rows, cx, 196 * k, 440 * k, delta, 50, 8);
         if (h == 0) act = MA_START;
-        if (h == 1) go(SC_CAR), sel = p.race.car;
-        if (h == 2) go(SC_SETTINGS);
-        if (h == 3) go(SC_HELP);
-        if (h == 4) act = MA_QUIT;
-        std::string rec = "BEST LAP " + lapTime(r.bestLap) + "     BEST SCORE " + commas(r.bestScore) + "     WINS " +
-                          std::to_string(r.wins) + " / " + std::to_string(r.races);
-        text(rec, cx, sh - 60 * k, 22 * k, fadeC(C_WHITE, 0.75f), 1);
+        if (h == 1) { go(SC_TRACK); sel = p.race.track; }
+        if (h == 2) { go(SC_CAR); sel = p.race.car; }
+        if (h == 3) go(SC_SETUP);
+        if (h == 4) go(SC_OPTIONS);
+        if (h == 5) go(SC_HELP);
+        if (h == 6) act = MA_QUIT;
+        std::string rec = "BEST SCORE " + commas(r.bestScore) + "     WINS " + std::to_string(r.wins) + " / " + std::to_string(r.races);
+        text(rec, cx, sh - 78 * k, 22 * k, fadeC(C_WHITE, 0.75f), 1);
+        hints({{"select", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"move", "ARROWS", 101}, {desktop ? "quit" : "back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}},
+              cx, sh - 30 * k, 22 * k);
         if (in.back && desktop) act = MA_QUIT;
+    } else if (screen == SC_TRACK) {
+        int n = NUM_TRACKS;
+        if (in.left || in.prevTab || in.up) sel = (sel + n - 1) % n;
+        if (in.right || in.nextTab || in.down) sel = (sel + 1) % n;
+        previewTrack = sel;
+        dim(0.45f);
+        title("CHOOSE TRACK", 26 * k, 60);
+        const Track &tr = ::previewTrack(sel);
+        const TrackDef &d = TRACKS[sel];
+        Rectangle box = {cx - 590 * k, 112 * k, 560 * k, 430 * k};
+        DrawRectangleRec(box, {10, 8, 24, 190});
+        DrawRectangleLinesEx(box, 2 * k, fadeC(C_WHITE, 0.25f));
+        trackMap(tr, {box.x + 30 * k, box.y + 30 * k, box.width - 60 * k, box.height - 60 * k}, 9 * k, fadeC(C_WHITE, 0.85f), true);
+        text("racing line", box.x + box.width - 14 * k, box.y + box.height - 30 * k, 16 * k, fadeC(C_PINK, 0.8f), 2);
+        float x = cx + 30 * k, y = 120 * k;
+        text(d.name, x, y, 50 * k, C_YELLOW);
+        y += 62 * k;
+        text(d.blurb, x, y, 22 * k, fadeC(C_WHITE, 0.9f));
+        y += 34 * k;
+        text(d.conditions, x, y, 20 * k, C_CYAN);
+        y += 46 * k;
+        auto line = [&](const char *a, const std::string &b) {
+            text(a, x, y, 22 * k, fadeC(C_WHITE, 0.6f));
+            text(b, x + 520 * k, y, 22 * k, C_WHITE, 2);
+            y += 34 * k;
+        };
+        char b[64];
+        snprintf(b, sizeof b, "%.2f km", tr.length * METRES / 1000.f);
+        line("LENGTH", b);
+        line("CORNERS", std::to_string(tr.corners) + (tr.hairpins ? "   (" + std::to_string(tr.hairpins) + " hairpins)" : std::string()));
+        snprintf(b, sizeof b, "%d m", (int)(tr.longestStraight * TILE * METRES));
+        line("LONGEST STRAIGHT", b);
+        snprintf(b, sizeof b, "%d%%", (int)lroundf(d.grip * 100));
+        line("GRIP", b);
+        static const char *busy[] = {"QUIET", "NORMAL", "BUSY"};
+        line("TRAFFIC", busy[d.traffic]);
+        y += 10 * k;
+        std::string rec = r.bestLap[sel] > 0 ? lapTime(r.bestLap[sel]) + "  (" + r.bestLapCar[sel] + ")" : "no lap yet";
+        line("YOUR RECORD", rec);
+        for (int i = 0; i < n; i++)
+            DrawCircleV({cx - (n - 1) * 14 * k + i * 28 * k, sh - 92 * k}, (i == sel ? 7.f : 5.f) * k, i == sel ? C_PINK : fadeC(C_WHITE, 0.35f));
+        hints({{"choose", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"browse", "< >", GAMEPAD_BUTTON_RIGHT_TRIGGER_1}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}},
+              cx, sh - 34 * k, 22 * k);
+        if (in.confirm || (in.click && CheckCollisionPointRec(in.mouse, {cx, 100 * k, 600 * k, 500 * k}))) {
+            p.race.track = sel; p.save(); go(SC_MAIN); sel = 1;
+        } else if (in.click && CheckCollisionPointRec(in.mouse, box)) {
+            sel = (sel + 1) % n;
+        }
+        if (in.back) { go(SC_MAIN); sel = 1; }
     } else if (screen == SC_CAR) {
         // a showroom of its own: wipe the race behind (colour and depth) so nothing cuts through the car
         rlDrawRenderBatchActive();
         rlClearScreenBuffers();
         DrawRectangleGradientV(0, 0, (int)sw, (int)sh, {30, 18, 58, 255}, {10, 8, 22, 255});
-        title("CHOOSE YOUR RIDE", 40 * k, 64);
-        int n = M_COUNT;
-        if (in.left) sel = (sel + n - 1) % n;
-        if (in.right) sel = (sel + 1) % n;
-        Rectangle lb = {cx - 520 * k, 330 * k, 80 * k, 80 * k}, rb = {cx + 440 * k, 330 * k, 80 * k, 80 * k};
+        title("CHOOSE YOUR RIDE", 22 * k, 56);
+        int n = NUM_CARS;
+        if (in.left || in.prevTab) sel = (sel + n - 1) % n;
+        if (in.right || in.nextTab) sel = (sel + 1) % n;
+        Rectangle lb = {cx - 560 * k, 250 * k, 80 * k, 80 * k}, rb = {cx + 480 * k, 250 * k, 80 * k, 80 * k};
         if (in.click && CheckCollisionPointRec(in.mouse, lb)) sel = (sel + n - 1) % n;
         if (in.click && CheckCollisionPointRec(in.mouse, rb)) sel = (sel + 1) % n;
         text("<", lb.x + lb.width / 2, lb.y, 80 * k, C_PINK, 1);
@@ -163,97 +429,171 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
 
         // turntable
         Camera3D c{};
-        c.position = {5.6f, 2.9f, 5.6f};
-        c.target = {0, -0.15f, 0};
+        c.position = {4.3f, 2.1f, 4.3f};
+        c.target = {0, 0.35f, 0};
         c.up = {0, 1, 0};
-        c.fovy = 38;
+        c.fovy = 36;
         c.projection = CAMERA_PERSPECTIVE;
+        const CarSpec &s = CARS[sel];
         Car show;
-        show.spec = SPECS[sel];
+        show.spec = s;
+        show.paint = defaultPaint(s.model);
         show.yaw = t * 0.7f;
-        SetShaderValue(rd.lit, rd.locCam, &c.position, SHADER_UNIFORM_VEC3);
+        // the turntable gets its own viewport, the same shape as the screen, above the stats
+        float vh = 330 * k, vw = vh * sw / sh, vx = (sw - vw) / 2, vy = 66 * k;
+        float px = GetRenderWidth() / sw, py = GetRenderHeight() / sh;  // high-DPI screens
+        rlDrawRenderBatchActive();
+        rlViewport((int)(vx * px), (int)((sh - vy - vh) * py), (int)(vw * px), (int)(vh * py));
         BeginMode3D(c);
-        DrawCylinder({0, -0.06f, 0}, 2.4f, 2.4f, 0.05f, 48, {40, 30, 70, 255});
-        DrawCylinderWires({0, -0.01f, 0}, 2.4f, 2.4f, 0.01f, 48, C_PINK);
-        rd.drawCar(show, t);
+        DrawCylinder({0, -0.06f, 0}, 2.6f, 2.6f, 0.05f, 48, {40, 30, 70, 255});
+        DrawCylinderWires({0, -0.01f, 0}, 2.6f, 2.6f, 0.01f, 48, C_PINK);
+        rd.drawShowroomCar(show, c.position);
         EndMode3D();
+        rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
 
-        const CarSpec &s = SPECS[sel];
-        text(s.name, cx, 470 * k, 54 * k, C_YELLOW, 1);
-        text(s.blurb, cx, 530 * k, 24 * k, fadeC(C_WHITE, 0.85f), 1);
-        float x = cx - 230 * k, w = 460 * k;
-        statBar("SPEED", (s.top - 26) / 7, x, 570 * k, w);
-        statBar("ACCEL", (s.accel - 12) / 8, x, 596 * k, w);
-        statBar("GRIP", (s.grip - 7) / 5, x, 622 * k, w);
-        statBar("DRIFT", (3.4f - s.driftGrip) / 1.7f, x, 648 * k, w);
-        text("ENTER to choose  -  ESC back", cx, sh - 34 * k, 20 * k, fadeC(C_WHITE, 0.6f), 1);
-        if (in.confirm || (in.click && in.mouse.y > 450 * k && in.mouse.y < 560 * k)) { p.race.car = sel; p.save(); go(SC_MAIN); sel = 1; }
-        if (in.back) { go(SC_MAIN); sel = 1; }
-    } else if (screen == SC_SETTINGS) {
+        int pi = perfIndex(s);
+        float y = 404 * k;
+        std::string nm = s.name;
+        float nw = textW(nm, 50 * k), bw = 96 * k;
+        float x0 = cx - (nw + bw + 16 * k) / 2;
+        Rectangle badge = {x0, y + 6 * k, bw, 46 * k};
+        DrawRectangleRounded(badge, 0.25f, 6, classColor(pi));
+        text(std::string(perfClass(pi)) + " " + std::to_string(pi), badge.x + bw / 2, badge.y + 9 * k, 26 * k, C_INK, 1);
+        text(nm, x0 + bw + 16 * k, y, 50 * k, C_YELLOW);
+        y += 62 * k;
+        char info[96];
+        snprintf(info, sizeof info, "%s   -   %s   -   %d kg   -   %d / %d", s.family, driveName(s.drive), (int)(s.mass * 1000), sel + 1, n);
+        text(info, cx, y, 20 * k, C_CYAN, 1);
+        y += 28 * k;
+        text(s.blurb, cx, y, 22 * k, fadeC(C_WHITE, 0.85f), 1);
+        y += 40 * k;
+
+        static StatRange top, acc, han, grp, brk, dri;
+        static bool ranged = false;
+        if (!ranged) {
+            for (auto &q : CARS) { top.add(q.top); acc.add(q.accel); han.add(q.steer); grp.add(q.grip); brk.add(q.brake); dri.add(1 / q.driftGrip); }
+            ranged = true;
+        }
+        float colW = 430 * k, lx = cx - colW - 20 * k, rx = cx + 20 * k;
+        char kmh[32];
+        snprintf(kmh, sizeof kmh, "%d km/h", (int)lroundf(s.top * KMH));
+        statBar("TOP SPEED", kmh, top.of(s.top), lx, y, colW);
+        statBar("ACCEL", "", acc.of(s.accel), lx, y + 26 * k, colW);
+        statBar("HANDLING", "", han.of(s.steer), lx, y + 52 * k, colW);
+        statBar("GRIP", "", grp.of(s.grip), rx, y, colW);
+        statBar("BRAKES", "", brk.of(s.brake), rx, y + 26 * k, colW);
+        statBar("DRIFT", "", dri.of(1 / s.driftGrip), rx, y + 52 * k, colW);
+        hints({{"choose", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"browse", "< >", GAMEPAD_BUTTON_RIGHT_TRIGGER_1}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}},
+              cx, sh - 26 * k, 20 * k);
+        if (in.confirm || (in.click && in.mouse.y > 390 * k && in.mouse.y < 520 * k)) { p.race.car = sel; p.save(); go(SC_MAIN); sel = 2; }
+        if (in.back) { go(SC_MAIN); sel = 2; }
+    } else if (screen == SC_SETUP) {
         dim(0.7f);
-        title("SETTINGS", 50 * k, 72);
-        static const char *diff[] = {"EASY", "NORMAL", "HARD"};
+        title("RACE SETUP", 36 * k, 64);
+        static const char *traffic[] = {"OFF", "ONE-WAY", "TWO-WAY"}, *dens[] = {"LIGHT", "NORMAL", "HEAVY"};
+        char ai[48];
+        snprintf(ai, sizeof ai, "%d  %s", p.race.ai, aiLabel(p.race.ai));
         std::vector<Row> rows = {{"Laps", std::to_string(p.race.laps)},
                                  {"Rivals", std::to_string(p.race.rivals)},
+                                 {"Rival skill", ai, C_WHITE, p.race.ai / 10.f},
                                  {"Cops", p.race.cops ? "ON" : "OFF"},
-                                 {"Traffic", p.race.traffic ? "ON" : "OFF"},
-                                 {"Rival skill", diff[p.race.difficulty]},
-                                 {"Volume", std::to_string(p.volume * 10) + "%"}};
-        if (desktop) rows.push_back({"Fullscreen", p.fullscreen ? "ON" : "OFF"});
-        rows.push_back({"BACK"});
-        int h = list(in, sel, rows, cx, 170 * k, 560 * k, delta);
+                                 {"Traffic", traffic[p.race.traffic]},
+                                 {"Traffic density", dens[p.race.density]},
+                                 {"Traffic keeps", p.race.driveLeft ? "LEFT" : "RIGHT"},
+                                 {"BACK"}};
+        int h = list(in, sel, rows, cx, 140 * k, 640 * k, delta, 48, 8);
         if (delta) {
             switch (sel) {
                 case 0: p.race.laps = (p.race.laps + delta + 4) % 5 + 1; break;
-                case 1: p.race.rivals = (p.race.rivals + delta + 4) % 4; break;
-                case 2: p.race.cops = !p.race.cops; break;
-                case 3: p.race.traffic = !p.race.traffic; break;
-                case 4: p.race.difficulty = (p.race.difficulty + delta + 3) % 3; break;
-                case 5: p.volume = std::max(0, std::min(10, p.volume + delta)); break;
-                case 6: if (desktop) { p.fullscreen = !p.fullscreen; act = MA_FULLSCREEN; } break;
+                case 1: p.race.rivals = (p.race.rivals + delta + 6) % 6; break;
+                case 2: p.race.ai = std::max(1, std::min(10, p.race.ai + delta)); break;
+                case 3: p.race.cops = !p.race.cops; break;
+                case 4: p.race.traffic = (p.race.traffic + delta + 3) % 3; break;
+                case 5: p.race.density = (p.race.density + delta + 3) % 3; break;
+                case 6: p.race.driveLeft = !p.race.driveLeft; break;
             }
             p.save();
         }
-        if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 2; }
+        static const char *help[] = {"How many laps.", "How many AI racers line up with you (0 to 5).",
+                                     "1-2 rookie ... 9-10 legend. Faster lines, later braking, better racecraft, faster cars.",
+                                     "Speed past a patrol car and the chase is on.", "Two-way puts oncoming cars in the other lanes. Near misses with them pay double.",
+                                     "How many civilian cars are out.", "Which side of the road traffic drives on (Jamaica and Japan keep left).", ""};
+        text(help[std::max(0, std::min(7, sel))], cx, 600 * k, 20 * k, fadeC(C_WHITE, 0.7f), 1);
+        hints({{"change", "< >", 101}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
+        if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 3; }
+    } else if (screen == SC_OPTIONS) {
+        dim(0.7f);
+        title("OPTIONS", 40 * k, 64);
+        static const char *cams[] = {"CHASE", "FAR", "HOOD"};
+        std::vector<Row> rows = {{"Volume", std::to_string(p.volume * 10) + "%"}, {"Camera", cams[p.camera]}, {"Controller rumble", p.rumble ? "ON" : "OFF"}};
+        if (desktop) rows.push_back({"Fullscreen", p.fullscreen ? "ON" : "OFF"});
+        rows.push_back({"BACK"});
+        int h = list(in, sel, rows, cx, 160 * k, 600 * k, delta, 52, 10);
+        if (delta) {
+            switch (sel) {
+                case 0: p.volume = std::max(0, std::min(10, p.volume + delta)); break;
+                case 1: p.camera = (p.camera + delta + CAM_COUNT) % CAM_COUNT; break;
+                case 2: p.rumble = !p.rumble; gInput.rumbleOn = p.rumble; if (p.rumble) gInput.rumble(0.6f, 0.6f, 0.25f); break;
+                case 3: if (desktop) { p.fullscreen = !p.fullscreen; act = MA_FULLSCREEN; } break;
+            }
+            p.save();
+        }
+        std::string pad = gInput.pad >= 0 ? "Controller: " + gInput.padName : "No controller connected. Plug one in at any time.";
+        text(pad, cx, 520 * k, 22 * k, gInput.pad >= 0 ? C_GREEN : fadeC(C_WHITE, 0.6f), 1);
+        hints({{"change", "< >", 101}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
+        if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 4; }
     } else if (screen == SC_HELP) {
-        dim(0.8f);
-        title("HOW TO PLAY", 40 * k, 64);
-        float x = cx - 520 * k, y = 140 * k, ls = 34 * k;
-        auto line = [&](const char *a, const char *b) {
-            text(a, x + 300 * k, y, 24 * k, C_CYAN, 2);
-            text(b, x + 330 * k, y, 24 * k, C_WHITE);
+        dim(0.82f);
+        title("HOW TO PLAY", 26 * k, 56);
+        float x = cx - 540 * k, y = 104 * k, ls = 31 * k;
+        text("KEYBOARD", x + 470 * k, y, 20 * k, fadeC(C_WHITE, 0.55f), 2);
+        text("CONTROLLER", x + 520 * k, y, 20 * k, fadeC(C_WHITE, 0.55f));
+        y += 30 * k;
+        auto line = [&](const char *act, const char *keys, const char *pad) {
+            text(act, x, y, 22 * k, C_CYAN);
+            text(keys, x + 470 * k, y, 22 * k, C_WHITE, 2);
+            text(pad, x + 520 * k, y, 22 * k, C_WHITE);
             y += ls;
         };
-        line("W / UP / RT", "accelerate");
-        line("S / DOWN / LT", "brake, then reverse");
-        line("A D / LEFT RIGHT / stick", "steer");
-        line("SPACE / (A)", "handbrake: throw it into a drift");
-        line("SHIFT / N / (X)", "nitro");
-        line("R / (Y)", "back onto the road");
-        line("ESC / START", "pause");
-        y += 16 * k;
-        line("NITRO", "fills when you drift, draft behind a rival, near-miss traffic or escape cops");
-        line("DRIFT", "hold the slide: points grow with angle and speed, x5 combo. A wall loses it");
-        line("COPS", "speed past a patrol car and the chase is on. Heat rises over time");
-        line("", "BUSTED: stopped next to a cop.  ESCAPE: stay out of sight until the bar fills");
-        text("ESC back", cx, sh - 40 * k, 20 * k, fadeC(C_WHITE, 0.6f), 1);
-        if (in.back || in.confirm || in.click) { go(SC_MAIN); sel = 3; }
+        line("Accelerate", "W / UP", "RT");
+        line("Brake, reverse", "S / DOWN", "LT");
+        line("Steer", "A D / LEFT RIGHT", "left stick or d-pad");
+        line("Handbrake (drift)", "SPACE", "A");
+        line("Nitro", "SHIFT / N", "X or RB");
+        line("Back onto the road", "R", "Y");
+        line("Look back", "B / Q", "LB or B");
+        line("Change camera", "C", "VIEW / SELECT");
+        line("Pause", "ESC / P", "START");
+        y += 12 * k;
+        auto tip = [&](const char *a, const char *b) {
+            text(a, x, y, 20 * k, C_PINK);
+            text(b, x + 150 * k, y, 20 * k, fadeC(C_WHITE, 0.9f));
+            y += 27 * k;
+        };
+        tip("NITRO", "fills when you drift, draft behind a rival, near-miss traffic or escape the cops");
+        tip("DRIFT", "hold the slide: points grow with angle and speed, up to x5. A wall loses it");
+        tip("TRAFFIC", "two-way streets: oncoming near misses pay double. Head-on hits hurt");
+        tip("COPS", "speed past a patrol car and the chase is on. Stopped next to a cop = BUSTED");
+        tip("CARS", "every stat counts: grip for bends, brakes for late braking, AWD for snow");
+        if (in.back || in.confirm || in.click) { go(SC_MAIN); sel = 5; }
+        hints({{"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 26 * k, 20 * k);
     }
     return act;
 }
 
 // ------------------------------------------------------------------ pause
 MenuAct Menu::pause(MenuInput &in, const Game &g) {
-    float k = uiScale(), cx = GetScreenWidth() / 2.f;
+    float k = uiScale(), cx = GetScreenWidth() / 2.f, sh = GetScreenHeight();
     dim(0.6f);
     title("PAUSED", 120 * k, 80);
     int delta = 0;
     std::vector<Row> rows = {{"RESUME"}, {"RESTART RACE"}, {"QUIT TO MENU", "", C_PINK}};
     int h = list(in, sel, rows, cx, 260 * k, 420 * k, delta);
-    char b[96];
-    snprintf(b, sizeof b, "Lap %d/%d   %s   %s", std::max(1, std::min(g.set.laps, g.cars[0].lap + 1)), g.set.laps,
-             ordinal(g.cars[0].place), lapTime(g.raceT).c_str());
-    text(b, cx, 480 * k, 24 * k, fadeC(C_WHITE, 0.7f), 1);
+    char b[160];
+    snprintf(b, sizeof b, "%s   -   Lap %d/%d   %s   %s   -   rivals: %s %d", TRACKS[g.tr.id].name, std::max(1, std::min(g.set.laps, g.cars[0].lap + 1)),
+             g.set.laps, ordinal(g.cars[0].place), lapTime(g.raceT).c_str(), aiLabel(g.set.ai), g.set.ai);
+    text(b, cx, 480 * k, 22 * k, fadeC(C_WHITE, 0.7f), 1);
+    hints({{"select", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"resume", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 40 * k, 22 * k);
     if (h == 0 || in.back) return MA_RESUME;
     if (h == 1) return MA_RESTART;
     if (h == 2) return MA_TO_MENU;
@@ -262,62 +602,67 @@ MenuAct Menu::pause(MenuInput &in, const Game &g) {
 
 // ------------------------------------------------------------------ results
 MenuAct Menu::results(MenuInput &in, const Game &g, bool newBestLap, bool newBestScore) {
-    float k = uiScale(), cx = GetScreenWidth() / 2.f;
+    float k = uiScale(), cx = GetScreenWidth() / 2.f, sh = GetScreenHeight();
     t += GetFrameTime();
     dim(0.72f);
     bool busted = g.phase == P_RESULTS && g.bust >= 1;
     const Car &pl = g.cars[0];
-    if (busted) title("BUSTED", 40 * k, 96);
-    else title(pl.place == 1 ? "YOU WIN" : std::string("FINISHED ") + ordinal(pl.place), 40 * k, 86);
+    if (busted) title("BUSTED", 30 * k, 90);
+    else title(pl.place == 1 ? "YOU WIN" : std::string("FINISHED ") + ordinal(pl.place), 30 * k, 80);
+    text(TRACKS[g.tr.id].name, cx, 124 * k, 20 * k, C_CYAN, 1);
 
     // standings
     std::vector<const Car *> r;
     for (auto &c : g.cars) if (c.isRacer()) r.push_back(&c);
     std::sort(r.begin(), r.end(), [](const Car *a, const Car *b) { return a->place < b->place; });
-    float x = cx - 560 * k, y = 160 * k;
-    text("POS", x, y, 20 * k, fadeC(C_WHITE, 0.5f));
-    text("DRIVER", x + 80 * k, y, 20 * k, fadeC(C_WHITE, 0.5f));
-    text("BEST LAP", x + 400 * k, y, 20 * k, fadeC(C_WHITE, 0.5f), 2);
-    text("TIME", x + 540 * k, y, 20 * k, fadeC(C_WHITE, 0.5f), 2);
-    y += 34 * k;
+    float x = cx - 600 * k, y = 160 * k;
+    text("POS", x, y, 18 * k, fadeC(C_WHITE, 0.5f));
+    text("DRIVER", x + 64 * k, y, 18 * k, fadeC(C_WHITE, 0.5f));
+    text("BEST LAP", x + 470 * k, y, 18 * k, fadeC(C_WHITE, 0.5f), 2);
+    text("TIME", x + 600 * k, y, 18 * k, fadeC(C_WHITE, 0.5f), 2);
+    y += 30 * k;
     for (auto *c : r) {
         Color col = c->role == R_PLAYER ? C_YELLOW : C_WHITE;
-        text(ordinal(c->place), x, y, 28 * k, col);
-        text(c->name + "  (" + c->spec.name + ")", x + 80 * k, y, 28 * k, col);
-        text(lapTime(c->bestLap), x + 400 * k, y, 28 * k, col, 2);
+        int pi = perfIndex(c->spec);
+        text(ordinal(c->place), x, y, 25 * k, col);
+        DrawRectangleRounded({x + 64 * k, y + 4 * k, 24 * k, 22 * k}, 0.3f, 4, classColor(pi));
+        text(perfClass(pi), x + 76 * k, y + 4 * k, 18 * k, C_INK, 1);
+        text(c->name + "  " + c->spec.name, x + 96 * k, y, 25 * k, col);
+        text(lapTime(c->bestLap), x + 470 * k, y, 25 * k, col, 2);
         std::string tm = c->finished ? lapTime(c->finishTime) : (c->role == R_PLAYER && busted ? "BUSTED" : "DNF");
-        text(tm, x + 540 * k, y, 28 * k, col, 2);
-        y += 42 * k;
+        text(tm, x + 600 * k, y, 25 * k, col, 2);
+        y += 36 * k;
     }
 
     // score
-    float sx = cx + 80 * k, sy = 160 * k;
-    auto line = [&](const char *a, long long v, Color c) {
-        text(a, sx, sy, 24 * k, fadeC(C_WHITE, 0.75f));
-        text(commas(v), sx + 470 * k, sy, 24 * k, c, 2);
-        sy += 36 * k;
+    float sx = cx + 70 * k, sy = 160 * k;
+    auto line = [&](const std::string &a, long long v, Color c) {
+        text(a, sx, sy, 22 * k, fadeC(C_WHITE, 0.75f));
+        text(commas(v), sx + 500 * k, sy, 22 * k, c, 2);
+        sy += 32 * k;
     };
-    text("SCORE", sx, sy, 20 * k, fadeC(C_WHITE, 0.5f));
-    sy += 34 * k;
+    text("SCORE", sx, sy, 18 * k, fadeC(C_WHITE, 0.5f));
+    sy += 30 * k;
     line("Finishing position", g.placePts, C_CYAN);
     line("Drifting", g.driftTotal, C_PINK);
-    line(("Near misses (" + std::to_string(g.nearMisses) + ")").c_str(), g.nearPts, C_YELLOW);
-    line(("Police escapes (" + std::to_string(g.escapes) + ")").c_str(), g.escapePts, C_CYAN);
-    DrawLine((int)sx, (int)sy, (int)(sx + 470 * k), (int)sy, fadeC(C_WHITE, 0.4f));
+    line("Near misses (" + std::to_string(g.nearMisses) + ", " + std::to_string(g.oncomingMisses) + " oncoming)", g.nearPts, C_YELLOW);
+    line("Police escapes (" + std::to_string(g.escapes) + ")", g.escapePts, C_CYAN);
+    DrawLine((int)sx, (int)sy, (int)(sx + 500 * k), (int)sy, fadeC(C_WHITE, 0.4f));
     sy += 10 * k;
-    text("TOTAL", sx, sy, 32 * k, C_WHITE);
-    text(commas(g.score), sx + 470 * k, sy, 32 * k, C_YELLOW, 2);
-    sy += 50 * k;
-    char b[96];
-    snprintf(b, sizeof b, "Best drift %s   Top heat %d", commas(g.bestDrift).c_str(), (int)ceilf(g.maxHeat));
-    text(b, sx, sy, 20 * k, fadeC(C_WHITE, 0.6f));
+    text("TOTAL", sx, sy, 30 * k, C_WHITE);
+    text(commas(g.score), sx + 500 * k, sy, 30 * k, C_YELLOW, 2);
+    sy += 46 * k;
+    char b[128];
+    snprintf(b, sizeof b, "Best drift %s   Top heat %d   Crashes %d", commas(g.bestDrift).c_str(), (int)ceilf(g.maxHeat), g.crashes);
+    text(b, sx, sy, 19 * k, fadeC(C_WHITE, 0.6f));
     bool blink = fmodf(t * 2, 1.f) < 0.6f;
-    if (newBestLap && blink) text("NEW BEST LAP", sx, sy + 32 * k, 24 * k, C_GREEN);
-    if (newBestScore && blink) text("NEW HIGH SCORE", sx + 250 * k, sy + 32 * k, 24 * k, C_GREEN);
+    if (newBestLap && blink) text("NEW TRACK RECORD", sx, sy + 30 * k, 22 * k, C_GREEN);
+    if (newBestScore && blink) text("NEW HIGH SCORE", sx + 260 * k, sy + 30 * k, 22 * k, C_GREEN);
 
     int delta = 0;
     std::vector<Row> rows = {{"RACE AGAIN"}, {"MAIN MENU"}};
-    int h = list(in, sel, rows, cx, 540 * k, 380 * k, delta);
+    int h = list(in, sel, rows, cx, 556 * k, 380 * k, delta, 48, 8);
+    hints({{"select", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"menu", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 22 * k, 20 * k);
     if (h == 0) return MA_RESTART;
     if (h == 1 || in.back) return MA_TO_MENU;
     return MA_NONE;
@@ -329,19 +674,17 @@ static void minimap(const Game &g, float x, float y, float w, float h) {
     DrawRectangleRec({x, y, w, h}, {10, 8, 24, 150});
     DrawRectangleLinesEx({x, y, w, h}, 1.5f * k, fadeC(C_WHITE, 0.25f));
     const Track &tr = g.tr;
-    float sx = (w - 24 * k) / (tr.maxX - tr.minX), sz = (h - 24 * k) / (tr.maxZ - tr.minZ), s = std::min(sx, sz);
-    float ox = x + w / 2 - (tr.minX + tr.maxX) / 2 * s, oz = y + h / 2 - (tr.minZ + tr.maxZ) / 2 * s;
+    Rectangle box = {x + 12 * k, y + 12 * k, w - 24 * k, h - 24 * k};
+    trackMap(tr, box, 5 * k, fadeC(C_WHITE, 0.35f));
+    float sx = box.width / (tr.maxX - tr.minX), sz = box.height / (tr.maxZ - tr.minZ), s = std::min(sx, sz);
+    float ox = box.x + box.width / 2 - (tr.minX + tr.maxX) / 2 * s, oz = box.y + box.height / 2 - (tr.minZ + tr.maxZ) / 2 * s;
     auto P = [&](Vector2 p) { return Vector2{ox + p.x * s, oz + p.y * s}; };
-    int n = (int)tr.pts.size();
-    for (int i = 0; i < n; i++) DrawLineEx(P(tr.pts[i]), P(tr.pts[(i + 1) % n]), 5 * k, fadeC(C_WHITE, 0.35f));
-    Vector2 f0 = P(tr.pointAt(0));
-    DrawRectangleV({f0.x - 4 * k, f0.y - 1.5f * k}, {8 * k, 3 * k}, C_YELLOW);
     for (size_t i = g.cars.size(); i-- > 0;) {
         const Car &c = g.cars[i];
         Color col = c.role == R_PLAYER ? C_YELLOW : c.role == R_COP ? (fmodf(g.t * 4, 1.f) < 0.5f ? C_RED : C_BLUE) : C_WHITE;
         if (c.role == R_COP && c.patrol) col = {120, 140, 255, 255};
-        if (c.role == R_TRAFFIC) col = fadeC(C_WHITE, 0.35f);
-        DrawCircleV(P(c.p), (c.role == R_PLAYER ? 5.5f : 4.f) * k, col);
+        if (c.role == R_TRAFFIC) col = fadeC(c.dir < 0 ? C_ORANGE : C_WHITE, 0.4f);
+        DrawCircleV(P(c.p), (c.role == R_PLAYER ? 5.5f : c.role == R_TRAFFIC ? 3.f : 4.f) * k, col);
     }
 }
 
@@ -383,7 +726,7 @@ void drawHUD(const Game &g, bool touch) {
     float bx = touch ? cx : sw - 140 * k, by = sh - 120 * k;
     float kmh = spd * KMH;
     DrawRing({bx, by}, 78 * k, 90 * k, 135, 405, 48, fadeC(C_WHITE, 0.15f));
-    float frac = clampf(spd / 38.f, 0, 1);
+    float frac = clampf(spd / 40.f, 0, 1);
     DrawRing({bx, by}, 78 * k, 90 * k, 135, 135 + 270 * frac, 48, pl.nitroOn ? C_CYAN : (frac > 0.78f ? C_PINK : C_YELLOW));
     text(std::to_string((int)kmh), bx, by - 34 * k, 56 * k, C_WHITE, 1);
     text("KM/H", bx, by + 22 * k, 18 * k, fadeC(C_WHITE, 0.6f), 1);
@@ -427,7 +770,7 @@ void drawHUD(const Game &g, bool touch) {
     float py = sh * 0.26f;
     for (auto it = g.popups.rbegin(); it != g.popups.rend(); ++it) {
         float a = clampf(it->t / 0.4f, 0, 1);
-        float grow = 1 + clampf((it->max - it->t) * 4, 0, 1) * 0 + clampf(1 - (it->max - it->t) * 6, 0, 1) * 0.3f;
+        float grow = 1 + clampf(1 - (it->max - it->t) * 6, 0, 1) * 0.3f;
         text(it->text, cx, py, it->size * k * grow, fadeC(it->c, a), 1);
         py += it->size * k * 0.95f;
     }
@@ -439,6 +782,7 @@ void drawHUD(const Game &g, bool touch) {
             float f = g.countdown - (n - 1);
             text(std::to_string(n), cx, sh * 0.3f, 150 * k * (0.8f + 0.3f * f), n == 1 ? C_YELLOW : C_WHITE, 1);
         }
-        text("hold W to rev", cx, sh * 0.55f, 22 * k, fadeC(C_WHITE, 0.6f), 1);
+        bool pad = gInput.lastDevice == DEV_PAD && gInput.pad >= 0;
+        text(touch ? "get ready" : pad ? "hold RT to rev" : "hold W to rev", cx, sh * 0.55f, 22 * k, fadeC(C_WHITE, 0.6f), 1);
     }
 }

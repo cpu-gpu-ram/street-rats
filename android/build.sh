@@ -54,10 +54,14 @@ for abi in $ABIS; do
         "$TC/llvm-ar" rcs "$OUT/libraylib.a" "$OUT"/obj/rl_*.o
     fi
     echo "[$abi] game"
-    pids=()
+    pids=()  # at most 4 compilers at once: keeps a laptop cool
     for src in ../src/*.cpp; do
         "$CXX" ${FLAGS/-I$RAYLIB\/src/-isystem $RAYLIB/src} -std=c++17 -Wall -Wextra -c "$src" -o "$OUT/obj/game_$(basename "$src" .cpp).o" &
         pids+=($!)
+        if [ ${#pids[@]} -ge 4 ]; then
+            wait "${pids[0]}" || { echo "[$abi] compile failed" >&2; exit 1; }
+            pids=("${pids[@]:1}")
+        fi
     done
     for p in "${pids[@]}"; do wait "$p" || { echo "[$abi] compile failed" >&2; exit 1; }; done
     mkdir -p "build/apk/lib/$abi"
