@@ -88,6 +88,7 @@ android/       manifest, fullscreen activity, build script, icons
 
 ## Credits and licence
 
+- The game code is MIT licensed. See `LICENSE`.
 - 3D models, sounds and the smoke sprite are from [Kenney's Starter Kit Racing](https://github.com/KenneyNL/Starter-Kit-Racing), MIT licence. See `assets/LICENSE-Kenney-Starter-Kit-Racing.txt`.
 - The font is Noto Sans Bold, SIL Open Font License. See `assets/fonts/OFL.txt`.
 - Street Rats is an original game inspired by the street racing genre. It is not affiliated with any other game or publisher.
