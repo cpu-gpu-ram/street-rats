@@ -63,7 +63,7 @@ static float padAxis(int axis) {
 
 // keys ease in so the car doesn't twitch; letting go centres quickly
 static float keySteer(float target, float &steerKey, float dt) {
-    float rate = target == 0 ? 10.f : (signf(target) != signf(steerKey) ? 12.f : 5.f);
+    float rate = target == 0 ? 14.f : (signf(target) != signf(steerKey) ? 16.f : 10.f);
     steerKey = approach(steerKey, target, rate, dt);
     return steerKey;
 }
@@ -238,8 +238,12 @@ int main(int argc, char **argv) {
                     pl.aiDrifter = true;
                     in = game.phase == P_COUNTDOWN ? CarInput{1, 0, 0, false, false} : aiDrive(pl, game.tr, game.cars, nullptr, dt);
                     if (opt.keys) {  // drive like a keyboard: every control is on or off
-                        float k = in.steer > 0.25f ? 1.f : in.steer < -0.25f ? -1.f : 0.f;
-                        in.steer = keySteer(k, steerKey, dt);
+                        // tap the key like a person: held for |steer| of each 0.15 s
+                        static float tapT = 0;
+                        tapT = fmodf(tapT + dt, 0.15f);
+                        float k = fabsf(in.steer) > 0.08f && tapT < fabsf(in.steer) * 0.15f ? signf(in.steer) : 0.f;
+                        static float botSteer = 0;  // its own filter: readDriving() already moved steerKey this frame
+                        in.steer = keySteer(k, botSteer, dt);
                         in.throttle = in.throttle > 0.5f ? 1.f : 0.f;
                         in.brake = in.brake > 0.3f ? 1.f : 0.f;
                     }
@@ -320,6 +324,11 @@ int main(int argc, char **argv) {
                         st.stallFail = true;
                     }
                 }
+            }
+            if (getenv("SR_TRACE") && st.frames % 30 == 0) {
+                Car &q = game.player();
+                printf("  t %.1f s %.0f lat %.1f v %.1f yaw %.2f steer %.2f thr %.0f brk %.0f hb %d drift %d\n", st.simT, q.s, q.lat, q.fwdSpeed(), q.yaw,
+                       game.lastPlayerIn.steer, game.lastPlayerIn.throttle, game.lastPlayerIn.brake, game.lastPlayerIn.handbrake, q.drifting);
             }
             if (game.player().impact > 6) st.wallHits++;
             if (game.ev.pursuitE) st.pursuits++;
