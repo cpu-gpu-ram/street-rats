@@ -2,6 +2,8 @@
 
 #include <fstream>
 
+#include "rlgl.h"
+
 Font gFont;
 
 float uiScale() { return GetScreenHeight() / 720.f; }
@@ -145,7 +147,10 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         text(rec, cx, sh - 60 * k, 22 * k, fadeC(C_WHITE, 0.75f), 1);
         if (in.back && desktop) act = MA_QUIT;
     } else if (screen == SC_CAR) {
-        dim(0.75f);
+        // a showroom of its own: wipe the race behind (colour and depth) so nothing cuts through the car
+        rlDrawRenderBatchActive();
+        rlClearScreenBuffers();
+        DrawRectangleGradientV(0, 0, (int)sw, (int)sh, {30, 18, 58, 255}, {10, 8, 22, 255});
         title("CHOOSE YOUR RIDE", 40 * k, 64);
         int n = M_COUNT;
         if (in.left) sel = (sel + n - 1) % n;
@@ -158,10 +163,10 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
 
         // turntable
         Camera3D c{};
-        c.position = {5.2f, 2.6f, 5.2f};
-        c.target = {0, 0.7f, 0};
+        c.position = {5.6f, 2.9f, 5.6f};
+        c.target = {0, -0.15f, 0};
         c.up = {0, 1, 0};
-        c.fovy = 34;
+        c.fovy = 38;
         c.projection = CAMERA_PERSPECTIVE;
         Car show;
         show.spec = SPECS[sel];

@@ -28,7 +28,7 @@ struct Options {
     float autotest = 0;
     unsigned seed = 1;
     std::string shots;
-    bool cops = true, windowed = false;
+    bool cops = true, windowed = false, keys = false;
     int laps = 0, car = -1, w = 1280, h = 720;
 };
 
@@ -41,12 +41,13 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--seed" && more) o.seed = (unsigned)atoi(argv[++i]);
         else if (a == "--shots" && more) o.shots = argv[++i];
         else if (a == "--no-cops") o.cops = false;
+        else if (a == "--keys") o.keys = true;
         else if (a == "--laps" && more) o.laps = atoi(argv[++i]);
         else if (a == "--car" && more) o.car = atoi(argv[++i]);
         else if (a == "--windowed") o.windowed = true;
         else if (a == "--size" && more) sscanf(argv[++i], "%dx%d", &o.w, &o.h);
         else {
-            printf("street_rats [--windowed] [--size WxH] [--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--laps N] [--car 0-4]]\n");
+            printf("street_rats [--windowed] [--size WxH] [--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--laps N] [--car 0-4]]\n");
             exit(a == "--help" ? 0 : 1);
         }
     }
@@ -60,14 +61,17 @@ static float padAxis(int axis) {
     return fabsf(v) < 0.15f ? 0.f : v;
 }
 
+// keys ease in so the car doesn't twitch; letting go centres quickly
+static float keySteer(float target, float &steerKey, float dt) {
+    float rate = target == 0 ? 10.f : (signf(target) != signf(steerKey) ? 12.f : 5.f);
+    steerKey = approach(steerKey, target, rate, dt);
+    return steerKey;
+}
+
 static CarInput readDriving(float dt, float &steerKey) {
     CarInput in;
     bool l = IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT), r = IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT);
-    float target = (r ? 1.f : 0.f) - (l ? 1.f : 0.f);
-    // keys ease in so the car doesn't twitch; letting go centres quickly
-    float rate = target == 0 ? 10.f : (signf(target) != signf(steerKey) ? 12.f : 5.f);
-    steerKey = approach(steerKey, target, rate, dt);
-    in.steer = steerKey;
+    in.steer = keySteer((r ? 1.f : 0.f) - (l ? 1.f : 0.f), steerKey, dt);
     in.throttle = (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) ? 1.f : 0.f;
     in.brake = (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) ? 1.f : 0.f;
     in.handbrake = IsKeyDown(KEY_SPACE);
@@ -178,7 +182,30 @@ int main(int argc, char **argv) {
         UnloadImage(im);
         printf("  screenshot: %s/%s\n", opt.shots.c_str(), name.c_str());
     };
-    if (test && !opt.shots.empty()) mkdir(opt.shots.c_str(), 0755);
+    if (test && !opt.shots.empty()) {
+        mkdir(opt.shots.c_str(), 0755);
+        const Screen scr[4] = {SC_MAIN, SC_CAR, SC_SETTINGS, SC_HELP};
+        const char *names[4] = {"menu_main.png", "menu_car.png", "menu_settings.png", "menu_help.png"};
+        for (int i = 0; i < 4; i++) {
+            menu.go(scr[i]);
+            if (scr[i] == SC_CAR) menu.sel = 2;
+            for (int f = 0; f < 30; f++) {
+                demo.update(1 / 60.f, CarInput(), true);
+                const Car *lead = &demo.cars[0];
+                for (auto &c : demo.cars) if (c.isRacer() && c.place == 1) lead = &c;
+                rd.followCar(*lead, demo.tr, 0, 1 / 60.f, f == 0 && i == 0);
+                BeginDrawing();
+                ClearBackground(BLACK);
+                rd.draw(demo, false);
+                MenuInput none;
+                menu.main(none, prefs, rec, rd, true);
+                EndDrawing();
+            }
+            shot(names[i]);
+        }
+        menu.go(SC_MAIN);
+    }
+    bool pauseShot = false;
     if (test) printf("autotest: %.0f s simulated, seed %u, cops %d, laps %d, car %s\n", opt.autotest, opt.seed, game.set.cops,
                      game.set.laps, SPECS[game.set.car].name);
 
@@ -210,6 +237,12 @@ int main(int argc, char **argv) {
                     Car &pl = game.player();
                     pl.aiDrifter = true;
                     in = game.phase == P_COUNTDOWN ? CarInput{1, 0, 0, false, false} : aiDrive(pl, game.tr, game.cars, nullptr, dt);
+                    if (opt.keys) {  // drive like a keyboard: every control is on or off
+                        float k = in.steer > 0.25f ? 1.f : in.steer < -0.25f ? -1.f : 0.f;
+                        in.steer = keySteer(k, steerKey, dt);
+                        in.throttle = in.throttle > 0.5f ? 1.f : 0.f;
+                        in.brake = in.brake > 0.3f ? 1.f : 0.f;
+                    }
                 }
                 game.update(dt, in, false);
                 if (test) {  // the bot's input must be what the game used
@@ -297,6 +330,18 @@ int main(int argc, char **argv) {
                 snprintf(b, sizeof b, "race%d_%02d_%s.png", st.races + 1, shotN++, game.pursuit ? "pursuit" : "race");
                 shot(b);
                 nextShot = st.simT + std::max(6.f, opt.autotest / 14);
+            }
+            if (!pauseShot && game.phase == P_RACE && game.raceT > 20 && !opt.shots.empty()) {
+                paused = true;
+                BeginDrawing();
+                ClearBackground(BLACK);
+                rd.draw(game, false);
+                drawHUD(game, false);
+                MenuInput none;
+                menu.pause(none, game);
+                EndDrawing();
+                shot("pause.png");
+                paused = false; pauseShot = true;
             }
             if (game.phase == P_RACE && game.raceT > 300 && !st.slowFail) {
                 printf("  FAIL: race still running after 300 s\n");

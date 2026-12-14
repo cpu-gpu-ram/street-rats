@@ -447,7 +447,7 @@ void Game::effects(float dt) {
             }
             if (c.drifting && chance(std::min(1.f, dt * 22))) {
                 Vector2 wp = w[irand(0, 1)];
-                parts.push_back({V3(wp, 0.25f), {frand(-0.8f, 0.8f), frand(0.4f, 1.0f), frand(-0.8f, 0.8f)}, 0.9f, 0.9f, 0.35f, {235, 230, 240, 95}, 0});
+                parts.push_back({V3(wp, 0.25f), {frand(-0.8f, 0.8f), frand(0.4f, 1.0f), frand(-0.8f, 0.8f)}, 0.9f, 0.9f, 0.35f, {255, 255, 255, 120}, 0});
             }
         }
         skidOn[i] = marking;
