@@ -21,6 +21,8 @@ int Game::racerCount() const {
 }
 
 void Game::popup(const std::string &s, Color c, float size, float life) {
+    for (auto &p : popups)
+        if (p.text == s) { p.t = p.max = life; return; }  // already showing: refresh, don't stack
     if (popups.size() > 5) popups.erase(popups.begin());
     popups.push_back({s, c, life, life, size});
 }
@@ -381,7 +383,9 @@ void Game::playerScoring(float dt) {
             driftPts = 0; driftT = 0; driftMult = 1;
         }
     }
-    if (pl.wallT > 0.3f && driftPts > 0) { popup("DRIFT LOST", C_RED, 40, 1.2f); driftPts = 0; driftT = 0; driftMult = 1; }
+    if (pl.impact > 2.5f && driftPts > 0) {  // the hit itself, not the timer after it
+        popup("DRIFT LOST", C_RED, 40, 1.2f); driftPts = 0; driftT = 0; driftMult = 1;
+    }
 
     // near misses: pass close at speed without touching
     for (size_t j = 1; j < cars.size(); j++) {

@@ -4,3 +4,4 @@ memory.txt
 /shots/
 *.png
 !assets/**/*.png
+!docs/images/*.png
