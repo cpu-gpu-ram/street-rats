@@ -475,8 +475,8 @@ void Renderer::buildMarks(Scenery &sc, const Game &g) {
     } else {
         strip(0, 0.06f, white, true);
     }
-    strip(-3.3f, 0.06f, white, true);
-    strip(3.3f, 0.06f, white, true);
+    strip(-3.3f * ROAD_K, 0.06f, white, true);
+    strip(3.3f * ROAD_K, 0.06f, white, true);
     sc.marks = mb.upload();
 }
 
@@ -696,7 +696,7 @@ void Renderer::draw(const Game &g, bool lowDetail, float dt) {
     for (auto &t : tr.tiles) {
         if (!inView({t.cx * TILE, t.cz * TILE}, cellR)) continue;
         DrawModelEx(bare && t.type == T_CORNER ? cornerBare : tiles[t.type], {t.cx * TILE, 0, t.cz * TILE}, {0, 1, 0}, t.rot,
-                    {TILE_SCALE, TILE_SCALE, TILE_SCALE}, WHITE);
+                    {TILE_SCALE, TILE_HEIGHT, TILE_SCALE}, WHITE);
     }
     for (auto &c : g.cars)
         if (inView(c.p, 4.f)) drawCar(c, g.t);

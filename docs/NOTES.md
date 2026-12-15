@@ -1,0 +1,75 @@
+# Street Rats: developer notes
+
+Handoff notes from the laptop sessions, written 2026-12-15. The README covers features and layout, and
+`docs/BUG_REPORT.md` the bugs found so far.
+
+## State
+
+- **Released:** 0.1.0 and 0.2.0, with APKs on the GitHub releases.
+- **In progress:** 0.3. Phase A is in the code but not released. The version is still 0.2.0 in `android/AndroidManifest.xml`.
+- **Known open bugs:** none recorded, but phase A has had only light testing (below).
+
+## The 0.3 plan (the owner's request)
+
+Commit after each phase. Everything must work on both PC and Android.
+
+- [x] **A. Controls, wider road, easier game** (code written, needs a person to try it)
+  - Road tiles are 21 units wide, up from 15. `ROAD_K` in `src/common.hpp` scales lanes and markings to match.
+  - Touch has a GAS button, and the car no longer accelerates by itself.
+  - There is no drift button. Near full lock at speed for 0.25 s starts a drift (`autoDrift` in `Car::physics`).
+    Space and controller A are now nitro.
+  - Easier: gentler rival skill curve and catch-up, fewer and slower-arriving cops, slower busts, quicker escapes, and
+    walls that the player glances off.
+- [ ] **B.** Realistic acceleration (gear torque curve, shift cut) and a distinct engine sound per car, with a rev on select.
+- [ ] **C.** Bright, bouncy kart-racer style menus: main menu, a separate car-select screen (turntable, rev, stats) and
+  track select. It must be original, not a copy of Nintendo's.
+- [ ] **D.** Visuals: paint reflections, wet-road lamp reflections, more scenery detail.
+- [ ] **E.** More tracks and more cars.
+- [ ] **F.** Full tests with sanitizers, APK, docs, and the 0.3.0 release.
+
+### Left over from phase A
+
+- The README still describes the 0.2 controls (automatic gas, DRIFT button, Space as handbrake).
+- The bug report has no 0.3 section yet.
+- The Performance Index was fitted to lap times on the narrower road. Check it with `--bench`.
+- The Android build and emulator run have not been repeated since these changes.
+
+## Phase A test results (2026-12-15, desktop)
+
+| Run | Result |
+|---|---|
+| `--autotest 100` (Dusk Circuit) | PASS, finished 2nd |
+| `--autotest 80 --touch` | FAIL: too short, no race finished |
+| `--autotest 170 --touch` | PASS, finished 2nd |
+| `--autotest 150 --track 2 --car 8` (Midnight Pass) | PASS, finished 2nd |
+| `--autotest 150 --track 4 --car 10` (Whiteout) | PASS, finished 1st |
+
+Harbour Lights, Sunset Mesa and the sanitizers were not run on phase A.
+
+## Build and test
+
+- C++17 and raylib 6. `make`, then `make test`. After a system raylib upgrade run `make clean && make`.
+- `SR_HIDDEN_WINDOW=1` hides the test window. It still needs a display server, so a headless machine needs something like
+  Xvfb plus software OpenGL (not tried yet).
+- An autotest reports FAIL if no race finishes. Allow about 150 simulated seconds.
+- `SR_TRACE=1` prints the bot's driving. `SR_BROLL=1` with `--record` records devlog footage.
+- `tools/devlog/` builds the narrated video. It relies on footage and voice models that are only on the laptop.
+
+## Android rules
+
+- Build with `android/build.sh`. `./street_rats --make-icons android/res` redraws the icons.
+- Keep the vertex shader `highp`. `mediump` caused green squares on the road on a real phone.
+- The world is drawn at about 720 lines, and only if the render target has a 24-bit depth buffer.
+- Keep the early exit for lights in the shader and the culling of off-screen objects. On the software-rendered emulator
+  0.2.0 ran at about 18 fps and 0.1.0 at 20.5. Measure again after adding draw calls or lights.
+- The app asks for no permissions.
+
+**The release must be signed on the owner's laptop.** The signing key is outside the repo in `~/.config/street-rats/` and
+must never be committed. If the key is missing, `android/build.sh` silently creates a new one. An APK signed with that key
+can't update an installed copy, so never publish an APK built on another machine.
+
+## Other rules
+
+- Car names are made up. Don't use real makers' names.
+- The Kenney models, tiles and sounds are MIT licensed. Keep the licence file.
+- Feel, sound and real-phone speed need the owner to check them.

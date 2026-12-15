@@ -74,7 +74,8 @@ struct Game {
     int racerCount() const;
     int playerPlace() const { return cars[0].place; }
     void popup(const std::string &s, Color c, float size = 46, float life = 1.6f);
-    float skill() const { return clampf((set.ai - 1) / 9.f, 0, 1); }
+    // rival skill: an easier curve at the low and middle settings; 10 is still flat out
+    float skill() const { return powf(clampf((set.ai - 1) / 9.f, 0, 1), 1.35f); }
     int trafficSide() const { return set.driveLeft ? -1 : 1; }
 
   private:

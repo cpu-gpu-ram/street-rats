@@ -79,6 +79,6 @@ struct Track {
 // Traffic lanes: lateral offsets from the centre line. side is +1 when traffic keeps right,
 // -1 when it keeps left. Lane 0 is the inner lane, lane 1 the outer.
 inline float laneLat(int side, bool oncoming, int lane) {
-    float l = lane == 0 ? 1.75f : 4.85f;
+    float l = (lane == 0 ? 1.75f : 4.85f) * ROAD_K;
     return (oncoming ? -side : side) * l;
 }

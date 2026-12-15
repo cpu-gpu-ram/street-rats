@@ -88,6 +88,8 @@ struct Car {
     bool wantHorn = false; // traffic: something is in its way
     bool brakeLight = false;
     bool aiDrifter = false;  // throws the car into tight bends with the handbrake
+    bool autoDrift = false;  // player: holding a really hard turn at speed throws the car into a drift
+    float hardT = 0;         // how long the steering has been near full lock at speed
     bool isRacer() const { return role == R_PLAYER || role == R_RIVAL; }
 
     float speed() const { return len(v); }

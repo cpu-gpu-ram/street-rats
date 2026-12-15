@@ -111,12 +111,13 @@ void Game::newRace() {
         if (i == 0) {
             const CarSpec &sp = CARS[set.car];
             c = makeCar(R_PLAYER, sp, defaultPaint(sp.model), "YOU");
+            c.autoDrift = true;
         } else {
             const CarSpec &sp = CARS[rivals[i - 1]];
             Color paint = chance(0.5f) ? defaultPaint(sp.model) : RIVAL_PAINTS[irand(0, 9)];
             c = makeCar(R_RIVAL, sp, paint, RIVAL_NAMES[i - 1]);
             c.aiSkill = clampf(sk + frand(-0.07f, 0.07f), 0, 1);
-            c.topMul = 0.95f + 0.07f * sk;
+            c.topMul = 0.92f + 0.10f * sk;
             c.aiLane = frand(-2.5f, 2.5f);
             c.aiDrifter = i % 2 == 1;
             c.nitro = 0.5f;
@@ -361,11 +362,11 @@ void Game::racecraft(float dt) {
         if (c.role != R_RIVAL || menuDemo) continue;
         float gap = c.raceDist(L) - pl.raceDist(L);  // + the rival is ahead
         float want = 1;
-        if (gap > 40) want = 1 - std::min(0.09f, (gap - 40) / 500.f) * (1.1f - sk);
-        else if (gap < -50) want = 1 + std::min(0.05f, (-gap - 50) / 700.f) * (0.3f + sk);
+        if (gap > 25) want = 1 - std::min(0.12f, (gap - 25) / 400.f) * (1.1f - sk);  // leaders wait for you
+        else if (gap < -60) want = 1 + std::min(0.04f, (-gap - 60) / 800.f) * (0.2f + sk);
         if (pl.finished || c.finished) want = 1;
         c.catchup = approach(c.catchup, want, 0.5f, dt);
-        c.topMul = (0.95f + 0.07f * sk) * c.catchup;
+        c.topMul = (0.92f + 0.10f * sk) * c.catchup;
         c.accelMul = c.catchup;
     }
 }
@@ -433,7 +434,7 @@ void Game::police(float dt) {
     if (!pursuit) {
         for (auto &c : cars) {
             if (c.role != R_COP) continue;
-            if (dist(c.p, pl.p) < 22 && fabsf(tr.deltaS(c.s, pl.s)) < 30 && spd > 21) {
+            if (dist(c.p, pl.p) < 20 && fabsf(tr.deltaS(c.s, pl.s)) < 28 && spd > 24) {
                 pursuit = true; ev.pursuitE = true;
                 heat = std::max(heat, 1.f);
                 popup("PURSUIT!", C_RED, 70, 1.8f);
@@ -451,11 +452,11 @@ void Game::police(float dt) {
     // reinforcements arrive from behind
     int cops = 0;
     for (auto &c : cars) cops += c.role == R_COP;
-    int want = std::min(4, 1 + (int)heat);
+    int want = std::min(3, 1 + (int)(heat * 0.7f));
     spawnT -= dt;
     if (cops < want && spawnT <= 0) {
         spawnCop(pl.s - 55, frand(-3, 3), false, std::max(18.f, spd));
-        spawnT = 7.f;
+        spawnT = 10.f;
     }
 
     // busted: boxed in and stopped
@@ -467,7 +468,7 @@ void Game::police(float dt) {
         nearest = std::min(nearest, d);
         if (d < 45 && fabsf(tr.deltaS(c.s, pl.s)) < 50) seen = true;
     }
-    if (nearest < 5.f && spd < 6.f) bust = std::min(1.f, bust + dt / 2.2f);
+    if (nearest < 5.f && spd < 5.f) bust = std::min(1.f, bust + dt / 3.0f);
     else bust = std::max(0.f, bust - dt / 1.2f);
     if (bust >= 1.f) {
         phase = P_BUSTED; phaseT = 0; ev.bustedE = true;
@@ -476,7 +477,7 @@ void Game::police(float dt) {
     }
 
     // evade: out of sight long enough
-    if (!seen) evade = std::min(1.f, evade + dt / 6.f);
+    if (!seen) evade = std::min(1.f, evade + dt / 4.5f);
     else evade = std::max(0.f, evade - dt * 0.8f);
     if (evade >= 1.f) {
         long long bonus = 2000LL * (long long)ceilf(heat);

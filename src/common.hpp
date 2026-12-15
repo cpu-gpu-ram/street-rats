@@ -10,10 +10,13 @@
 #include <string>
 #include <vector>
 
-// World units: one track tile is TILE x TILE. The Kenney tiles are 10 units and are drawn 1.5x.
-constexpr float TILE = 15.f;
+// World units: one track tile is TILE x TILE. The Kenney tiles are 10 units, drawn 2.1x across (a wide road)
+// and 1.5x tall (barriers keep their height).
+constexpr float TILE = 21.f;
 constexpr float TILE_SCALE = TILE / 10.f;
+constexpr float TILE_HEIGHT = 1.5f;
 constexpr float WALL = 4.5f * TILE_SCALE;  // barrier face, measured from the road centre
+constexpr float ROAD_K = WALL / 6.75f;     // road width compared with the original 1.5x tiles
 constexpr float KMH = 5.8f;                // world units per second -> km/h shown on the HUD
 
 extern std::mt19937 rng;

@@ -7,9 +7,9 @@ void TouchControls::layout() {
     float b = 150 * k, m = 34 * k;
     left = {m, sh - b - m, b, b};
     right = {m * 1.6f + b, sh - b - m, b, b};
-    brake = {sw - m - b, sh - b - m, b, b};
-    drift = {sw - m * 1.6f - b * 2, sh - b - m, b, b};
-    nitro = {sw - m - b, sh - b * 2 - m * 1.6f, b, b * 0.8f};
+    gas = {sw - m - b, sh - b * 1.35f - m, b, b * 1.35f};           // tall pedal under the right thumb
+    brake = {sw - m * 1.6f - b * 2, sh - b - m, b, b};
+    nitro = {sw - m - b, sh - b * 1.35f - m * 1.6f - b * 0.7f, b, b * 0.7f};
     pause = {sw - 250 * k - 96 * k, 20 * k, 76 * k, 56 * k};  // beside the minimap, clear of the heat stars
 }
 
@@ -19,13 +19,13 @@ CarInput TouchControls::read(float dt) {
     if (useFake) pts = fake;
     else
         for (int i = 0; i < GetTouchPointCount(); i++) pts.push_back(GetTouchPosition(i));
-    bool l = false, r = false, br = false, dr = false, ni = false, pa = false;
+    bool l = false, r = false, ga = false, br = false, ni = false, pa = false;
     auto in = [&](Rectangle rc) {
         Rectangle g = {rc.x - 12, rc.y - 12, rc.width + 24, rc.height + 24};  // a little slack for thumbs
         for (auto &p : pts) if (CheckCollisionPointRec(p, g)) return true;
         return false;
     };
-    l = in(left); r = in(right); br = in(brake); dr = in(drift); ni = in(nitro); pa = in(pause);
+    l = in(left); r = in(right); ga = in(gas); br = in(brake); ni = in(nitro); pa = in(pause);
     static bool paWas = false;
     pausePressed = pa && !paWas;
     paWas = pa;
@@ -33,8 +33,7 @@ CarInput TouchControls::read(float dt) {
     CarInput c;
     c.steer = keySteer((r ? 1.f : 0.f) - (l ? 1.f : 0.f), steerSm, dt);
     c.brake = br ? 1.f : 0.f;
-    c.throttle = br ? 0.f : 1.f;  // auto-gas
-    c.handbrake = dr;
+    c.throttle = ga && !br ? 1.f : 0.f;
     c.nitro = ni;
     return c;
 }
@@ -65,7 +64,7 @@ void TouchControls::draw(const Car &pl, bool countdown) const {
         else DrawTriangle(tip, t2, t1, fadeC(C_WHITE, 0.85f));
     }
     button(brake, "BRAKE", C_RED, on(brake), k);
-    button(drift, "DRIFT", C_PINK, on(drift), k);
+    button(gas, "GAS", C_GREEN, on(gas), k);
     Rectangle nb = nitro;
     DrawRectangleRounded(nb, 0.35f, 8, fadeC(C_CYAN, 0.12f));
     DrawRectangleRounded({nb.x, nb.y + nb.height * (1 - pl.nitro), nb.width, nb.height * pl.nitro}, 0.35f, 8, fadeC(C_CYAN, 0.35f));
@@ -74,5 +73,5 @@ void TouchControls::draw(const Car &pl, bool countdown) const {
     DrawRectangleRounded(pause, 0.4f, 8, fadeC(C_INK, 0.55f));
     DrawRectangleRec({pause.x + pause.width / 2 - 12 * k, pause.y + 14 * k, 8 * k, pause.height - 28 * k}, C_WHITE);
     DrawRectangleRec({pause.x + pause.width / 2 + 4 * k, pause.y + 14 * k, 8 * k, pause.height - 28 * k}, C_WHITE);
-    if (countdown) text("the car accelerates by itself", GetScreenWidth() / 2.f, GetScreenHeight() * 0.62f, 22 * k, fadeC(C_WHITE, 0.7f), 1);
+    if (countdown) text("hold GAS to go  -  turn hard at speed to drift", GetScreenWidth() / 2.f, GetScreenHeight() * 0.62f, 22 * k, fadeC(C_WHITE, 0.7f), 1);
 }
