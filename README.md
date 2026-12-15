@@ -15,6 +15,7 @@ natively on Linux and Android, with keyboard, controller or touch.
 ## Download
 
 - **Android**: the APK is attached to the [latest release](../../releases/latest). It needs Android 7.0 or newer (arm64, armv7 or x86_64) and asks for no permissions.
+- **Windows**: a zip with `street_rats.exe` is built by the "Windows build" GitHub Action (Actions tab > Windows build > Run workflow), and is attached to each new release when a version tag (`v0.3.0`) is pushed. Unzip it and run `street_rats.exe`; keep the `assets` folder next to it. Settings and records are kept in `%APPDATA%\street-rats`.
 - **Linux**: build from source (below).
 
 ## What's in the game

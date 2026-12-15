@@ -1,0 +1,64 @@
+# Builds the Windows version on Linux with the MinGW cross-compiler (the same steps were tested by hand),
+# then zips street_rats.exe with the assets folder it needs.
+#
+# Run it from the Actions tab (Windows build > Run workflow) to get the zip as a download on the run,
+# or push a version tag (v0.3.0) and the zip is also attached to that tag's GitHub release.
+name: Windows build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the MinGW cross-compiler
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q g++-mingw-w64-x86-64
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+
+      - name: Build raylib 6.0 for Windows
+        run: |
+          git clone --depth 1 --branch 6.0 https://github.com/raysan5/raylib.git /tmp/raylib
+          mkdir -p /tmp/raylib-win
+          make -C /tmp/raylib/src PLATFORM=PLATFORM_DESKTOP PLATFORM_OS=WINDOWS \
+            CC=x86_64-w64-mingw32-gcc AR=x86_64-w64-mingw32-ar RAYLIB_RELEASE_PATH=/tmp/raylib-win -j4
+          cp /tmp/raylib/src/raylib.h /tmp/raylib/src/raymath.h /tmp/raylib/src/rlgl.h /tmp/raylib-win/
+
+      - name: Build Street Rats
+        run: |
+          mkdir -p build-win
+          for f in src/*.cpp; do
+            x86_64-w64-mingw32-g++ -O2 -std=c++17 -Wall -isystem /tmp/raylib-win -c "$f" -o "build-win/$(basename "$f" .cpp).o"
+          done
+          x86_64-w64-mingw32-g++ build-win/*.o -o street_rats.exe -L/tmp/raylib-win -lraylib -lopengl32 -lgdi32 -lwinmm -static -mwindows
+
+      - name: Package
+        run: |
+          version="${GITHUB_REF_NAME}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || version="dev"
+          mkdir -p "StreetRats-windows"
+          cp street_rats.exe "StreetRats-windows/"
+          cp -r assets "StreetRats-windows/"
+          cp LICENSE "StreetRats-windows/"
+          zip -r "StreetRats-${version}-windows.zip" "StreetRats-windows"
+          echo "ZIP=StreetRats-${version}-windows.zip" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: street-rats-windows
+          path: ${{ env.ZIP }}
+
+      - if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ env.ZIP }}
