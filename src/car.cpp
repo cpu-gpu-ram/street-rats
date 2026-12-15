@@ -106,9 +106,16 @@ void Car::physics(float dt, const CarInput &in, const Track &tr) {
     float kick = spec.drive == AWD ? 0.36f : spec.drive == FWD ? 0.42f : 0.30f;  // power oversteer
     if (in.handbrake && spd > 8) drifting = true;
     if (!drifting && fabsf(slip) > kick && spd > 12) drifting = true;
+    // no drift button: a really hard turn at speed (near full lock for a moment) breaks the rear loose
+    bool hardTurn = autoDrift && fabsf(in.steer) > 0.9f && vf > 14.f;
+    hardT = hardTurn ? hardT + dt : 0.f;
+    if (hardTurn && hardT > 0.25f && !drifting) {
+        drifting = true;
+        yawRate += -signf(in.steer) * 0.6f;  // a little flick so the slide starts cleanly
+    }
     float g = spec.grip * gripMul;
     if (drifting) {
-        g = in.handbrake ? 0.9f : spec.driftGrip * (0.7f + 0.3f * surface);
+        g = in.handbrake ? 0.9f : spec.driftGrip * (0.7f + 0.3f * surface) * (hardTurn ? 0.85f : 1.f);
         if ((fabsf(slip) < 0.08f && !in.handbrake) || spd < 5.5f) drifting = false;
         vf -= fabsf(vr) * 0.15f * dt;  // a slide scrubs a little speed
     }
@@ -142,9 +149,10 @@ void Car::physics(float dt, const CarInput &in, const Track &tr) {
         lat = signf(lat) * lim;
         float vn = dot(v, n);
         if (vn > 0) {
-            v -= n * (vn * 1.3f);
-            v = v * (1 - clampf(vn * 0.025f, 0.f, 0.35f));
-            yawRate *= 0.6f;
+            v -= n * (vn * (role == R_PLAYER ? 1.1f : 1.3f));  // the player glances off instead of bouncing back
+            v = v * (1 - clampf(vn * (role == R_PLAYER ? 0.016f : 0.025f), 0.f, role == R_PLAYER ? 0.22f : 0.35f));
+            yawRate *= 0.5f;
+            if (role == R_PLAYER) yaw = wrapAngle(yaw + wrapAngle(yawOf(tp.t * signf(dot(v, tp.t) + 0.01f)) - yaw) * 0.25f);  // nudge it back along the road
             impact = std::max(impact, vn);
             if (vn > 2.5f) wallT = 0.35f;
         }

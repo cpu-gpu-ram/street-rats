@@ -427,7 +427,7 @@ int main(int argc, char **argv) {
                     auto ctr = [](Rectangle r) { return Vector2{r.x + r.width / 2, r.y + r.height / 2}; };
                     if (fabsf(b.steer) > 0.08f && tapT < fabsf(b.steer) * 0.15f) touch.fake.push_back(ctr(b.steer > 0 ? touch.right : touch.left));
                     if (b.brake > 0.3f) touch.fake.push_back(ctr(touch.brake));
-                    if (b.handbrake) touch.fake.push_back(ctr(touch.drift));
+                    else if (b.throttle > 0.3f) touch.fake.push_back(ctr(touch.gas));
                     if (b.nitro) touch.fake.push_back(ctr(touch.nitro));
                 }
                 CarInput t = touch.read(dt);
@@ -442,7 +442,6 @@ int main(int argc, char **argv) {
                     in.steer = fabsf(in.steer) > fabsf(touchIn.steer) ? in.steer : touchIn.steer;
                     in.throttle = std::max(in.throttle, touchIn.throttle) * (touchIn.brake > 0 ? 0.f : 1.f);
                     in.brake = std::max(in.brake, touchIn.brake);
-                    in.handbrake = in.handbrake || touchIn.handbrake;
                     in.nitro = in.nitro || touchIn.nitro;
                 }
                 if (ex.reset && game.phase == P_RACE) game.resetCar(game.player());

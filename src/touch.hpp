@@ -1,10 +1,10 @@
-// On-screen controls for phones: steer left/right on the left thumb; brake, drift and nitro on the
-// right. The car accelerates by itself (unless you brake), like most mobile racers.
+// On-screen controls for phones: steer left/right on the left thumb; gas, brake and nitro on the right.
+// No auto-gas and no drift button: hold GAS to go, and a really hard turn at speed starts a drift.
 #pragma once
 #include "car.hpp"
 
 struct TouchControls {
-    Rectangle left{}, right{}, brake{}, drift{}, nitro{}, pause{};
+    Rectangle left{}, right{}, gas{}, brake{}, nitro{}, pause{};
     float steerSm = 0;
     bool pausePressed = false;
     // the test can inject touch points instead of reading the screen

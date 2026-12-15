@@ -558,8 +558,8 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         line("Accelerate", "W / UP", "RT");
         line("Brake, reverse", "S / DOWN", "LT");
         line("Steer", "A D / LEFT RIGHT", "left stick or d-pad");
-        line("Handbrake (drift)", "SPACE", "A");
-        line("Nitro", "SHIFT / N", "X or RB");
+        line("Drift", "turn hard at speed", "full lock at speed");
+        line("Nitro", "SHIFT / SPACE / N", "A, X or RB");
         line("Back onto the road", "R", "Y");
         line("Look back", "B / Q", "LB or B");
         line("Change camera", "C", "VIEW / SELECT");
@@ -571,7 +571,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
             y += 27 * k;
         };
         tip("NITRO", "fills when you drift, draft behind a rival, near-miss traffic or escape the cops");
-        tip("DRIFT", "hold the slide: points grow with angle and speed, up to x5. A wall loses it");
+        tip("DRIFT", "steer at full lock at speed to break loose; hold the slide, up to x5. A wall loses it");
         tip("TRAFFIC", "two-way streets: oncoming near misses pay double. Head-on hits hurt");
         tip("COPS", "speed past a patrol car and the chase is on. Stopped next to a cop = BUSTED");
         tip("CARS", "every stat counts: grip for bends, brakes for late braking, AWD for snow");

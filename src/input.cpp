@@ -219,8 +219,8 @@ CarInput Input::drive(float dt, float &steerKey, DriveExtras &x) {
     in.steer = keySteer((r ? 1.f : 0.f) - (l ? 1.f : 0.f), steerKey, dt);
     in.throttle = (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) ? 1.f : 0.f;
     in.brake = (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) ? 1.f : 0.f;
-    in.handbrake = IsKeyDown(KEY_SPACE);
-    in.nitro = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) || IsKeyDown(KEY_N);
+    // no drift button: drifting comes from a really hard turn at speed (see Car::physics)
+    in.nitro = IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) || IsKeyDown(KEY_N) || IsKeyDown(KEY_SPACE);
     x.reset = IsKeyPressed(KEY_R);
     x.camera = IsKeyPressed(KEY_C);
     x.lookBack = IsKeyDown(KEY_B) || IsKeyDown(KEY_Q);
@@ -231,8 +231,7 @@ CarInput Input::drive(float dt, float &steerKey, DriveExtras &x) {
         float rt = trigger(1), lt = trigger(0);
         if (rt > 0.05f) in.throttle = std::max(in.throttle, rt);
         if (lt > 0.05f) in.brake = std::max(in.brake, lt);
-        if (padDown(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)) in.handbrake = true;
-        if (padDown(GAMEPAD_BUTTON_RIGHT_FACE_LEFT) || padDown(GAMEPAD_BUTTON_RIGHT_TRIGGER_1)) in.nitro = true;
+        if (padDown(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || padDown(GAMEPAD_BUTTON_RIGHT_FACE_LEFT) || padDown(GAMEPAD_BUTTON_RIGHT_TRIGGER_1)) in.nitro = true;
         if (padPressed(GAMEPAD_BUTTON_RIGHT_FACE_UP)) x.reset = true;
         if (padPressed(GAMEPAD_BUTTON_MIDDLE_LEFT)) x.camera = true;
         if (padDown(GAMEPAD_BUTTON_LEFT_TRIGGER_1) || padDown(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)) x.lookBack = true;

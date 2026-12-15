@@ -6,3 +6,17 @@ memory.txt
 !assets/**/*.png
 !docs/images/*.png
 !android/icon-512.png
+!android/res/**/*.png
+
+# secrets: never commit signing keys, passwords or tokens
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.pass
+*.pass
+.env
+.env.*
+*.token
