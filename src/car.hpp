@@ -61,6 +61,11 @@ struct Car {
     float wallT = 0;       // time since the last wall hit was < this, for effects
     float scrape = 0;      // sliding along a barrier, for the scrape sound
     float boostT = 0;      // drafting boost
+    // gearbox (automatic): the gear sets the pull, and each upshift cuts the power for a moment
+    int gear = 1;
+    float rpm = 0.15f;     // 0 idle .. 1 limiter, in the current gear
+    float shiftT = 0;      // power cut left from the last upshift
+    bool shiftedUp = false;  // an upshift happened this frame (for the sound)
 
     // visuals
     float steerVis = 0, wheelSpin = 0, roll = 0, pitch = 0;
@@ -110,6 +115,12 @@ inline float keySteer(float target, float &state, float dt) {
     state = approach(state, target, rate, dt);
     return state;
 }
+
+// Gearbox and torque curve, shared by the physics and the engine sound.
+int engineGears(int engine);
+float gearTop(int gear, int gears);   // gear's top speed as a fraction of the car's top speed
+float torqueCurve(int engine, float rpm);  // 0..1 pull at this rpm (0 idle .. 1 limiter)
+float shiftCut(int engine);           // seconds of no power on an upshift
 
 // The most sideways acceleration the tyres give before the car slides.
 float gripLimit(const CarSpec &s, float surface);

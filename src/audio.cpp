@@ -189,8 +189,32 @@ const EngineChar ENGINES[] = {
     {0.70f, 1.95f, 6, 12000, 2, 0.06f, 0.50f, 0.30f, 0.20f, 0.10f, false, true, true, false, 0.90f},  // E_BIKE
 };
 
-// gear top speeds as fractions of the car's top speed: closer ratios up high, like a real gearbox
-float gearTop(int gear, int gears) { return 1.04f * powf((float)gear / gears, 0.75f); }
+// Each car's own voice on top of its engine type, so two cars with the same engine still sound different:
+// pitch of the loop and the firing pulses, idle lumpiness, harmonic balance and loudness.
+struct CarVoice { float pitch, lope, h2, h3, h4, vol; };
+const CarVoice VOICES[NUM_CARS] = {
+    // pitch  lope    h2     h3     h4    vol
+    {1.00f, +0.10f, 0.00f, 0.00f, 0.00f, 1.00f},  // RAT ROD: big-cam V8, lumpy idle
+    {1.09f, -0.05f, -0.10f, +0.12f, 0.00f, 0.95f}, // BANDIT: small-block, revvier and rougher
+    {0.92f, +0.18f, +0.12f, 0.00f, -0.05f, 1.05f}, // HORNET: deep, loping truck V8
+    {0.97f, -0.25f, -0.15f, 0.00f, +0.12f, 0.85f}, // PHANTOM: smooth and muted
+    {1.00f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f},   // ALLEY CAT
+    {1.16f, 0.00f, -0.20f, +0.05f, +0.10f, 0.75f}, // MOCHI: tiny buzzy kei engine
+    {1.02f, +0.04f, 0.00f, +0.18f, 0.00f, 0.95f},  // HACHI: raspy twin-cam
+    {0.97f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f},   // TAIYO
+    {1.00f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f},   // KITSUNE
+    {1.05f, +0.03f, -0.12f, +0.10f, 0.00f, 0.95f}, // KAZE R: harder-edged six
+    {0.98f, +0.14f, +0.15f, -0.10f, 0.00f, 1.00f}, // RONIN: rally burble
+    {0.96f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f},   // STURM 9
+    {1.06f, -0.04f, -0.10f, 0.00f, +0.12f, 1.05f}, // STURM RS: sharper race flat-six
+    {1.00f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f},   // OBSIDIAN
+    {1.00f, 0.00f, 0.00f, 0.00f, 0.00f, 1.00f},   // HALO X
+};
+const CarVoice NO_VOICE = {1, 0, 0, 0, 0, 1};
+const CarVoice &voiceOf(const CarSpec &sp) {
+    for (int i = 0; i < NUM_CARS; i++) if (CARS[i].name == sp.name) return VOICES[i];
+    return NO_VOICE;
+}
 
 struct Pool {  // the same sound, playable a few times at once
     Sound base{};
@@ -220,6 +244,10 @@ struct State {
     int popsLeft = 0;
     float sirenPhase = 0;
     bool loopsOn = false;
+    // showroom: the selected car idles and revs on the car-select screen
+    int showCar = -1;
+    float showT = 0;
+    bool showOn = false;
 };
 State S;
 
@@ -416,9 +444,75 @@ void Audio::uiSelect() { if (ok) { SetSoundVolume(S.uiSelect, 0.6f); PlaySound(S
 void Audio::uiBack() { if (ok) { SetSoundVolume(S.uiBack, 0.55f); PlaySound(S.uiBack); } }
 
 // ------------------------------------------------------------------ per frame
+namespace {
+// Sets the engine loop and the synthesised body layer for an engine at these revs.
+// speedFrac: speed / top speed (the electric whine follows speed, not revs); moving: 0..1 from a standstill.
+void voiceEngine(const EngineChar &E, const CarVoice &V, Music &eng, float rpm, float thr, float dip, float boost, bool nitro,
+                 float speedFrac, float moving) {
+    if (!E.ev) {
+        float pitch = lerpf(E.lo, E.hi, rpm) * V.pitch * (nitro ? 1.06f : 1.f);
+        SetMusicPitch(eng, pitch);
+        SetMusicVolume(eng, clampf(E.loopVol * V.vol * (0.32f + 0.4f * thr + 0.12f * rpm) * dip, 0, 1));
+    }
+    float rpmNow = 900 + (E.redline - 900) * rpm;
+    gP.body = E.body * V.vol * (0.5f + 0.5f * thr) * dip;
+    gP.bodyHz = rpmNow / 60.f * E.pulses * V.pitch;
+    gP.lope = clampf(E.lope + V.lope, 0, 0.6f) * (1 - rpm);  // a lumpy idle smooths out with revs
+    gP.h2 = clampf(E.h2 + V.h2, 0, 1); gP.h3 = clampf(E.h3 + V.h3, 0, 1); gP.h4 = clampf(E.h4 + V.h4, 0, 1);
+    gP.turbo = boost;
+    gP.turboHz = 2200 + 4200 * boost * rpm;
+    gP.ev = E.ev ? 0.25f + 0.6f * thr * moving + 0.15f * speedFrac : 0.f;
+    gP.evHz = E.ev ? 140 + 1900 * speedFrac : 200.f;
+}
+}  // namespace
+
+// The car-select screen: the chosen car idles, and blips the throttle twice each time a new car comes up.
+void Audio::showroom(int car, float dt) {
+    if (!ok) return;
+    SetMasterVolume(master);
+    car = std::max(0, std::min(NUM_CARS - 1, car));
+    const CarSpec &sp = CARS[car];
+    const EngineChar &E = ENGINES[std::max(0, std::min(8, sp.engine))];
+    Music &eng = E.bike ? S.engineBike : S.engine;
+    Music &other = E.bike ? S.engine : S.engineBike;
+    if (IsMusicStreamPlaying(other)) StopMusicStream(other);
+    if (car != S.showCar || !S.showOn) { S.showCar = car; S.showT = 0; S.rpm = 0.1f; S.boost = 0; S.lastThr = 0; }
+    S.showOn = true;
+    gP.on = true;
+    if (E.ev) { if (IsMusicStreamPlaying(eng)) StopMusicStream(eng); }
+    else { if (!IsMusicStreamPlaying(eng)) PlayMusicStream(eng); UpdateMusicStream(eng); }
+    S.showT += dt;
+    // two blips: 0.25-0.6 s and 0.9-1.15 s, then idle
+    float t = S.showT;
+    float thr = (t > 0.25f && t < 0.6f) || (t > 0.9f && t < 1.15f) ? 1.f : 0.f;
+    float target = thr > 0 ? (t < 0.6f ? 0.85f : 0.7f) : 0.08f;
+    S.thr = approach(S.thr, thr, 14, dt);
+    S.rpm = approach(S.rpm, target, thr > 0 ? 5.5f : 3.f, dt);
+    if (E.ev) S.rpm = 0;
+    if (S.lastThr > 0.5f && thr < 0.5f) {  // lifting off: turbo dump and a crackle
+        if (E.turbo) { SetSoundVolume(S.blowoff, 0.4f); SetSoundPitch(S.blowoff, frand(0.95f, 1.1f)); PlaySound(S.blowoff); }
+        if (E.pops) { S.popsLeft = irand(1, 2); S.popT = 0.05f; }
+    }
+    S.lastThr = thr;
+    if (S.popsLeft > 0 && (S.popT -= dt) <= 0) { S.pop.play(frand(0.3f, 0.5f), frand(0.85f, 1.2f)); S.popsLeft--; S.popT = frand(0.06f, 0.14f); }
+    S.boost = E.turbo ? approach(S.boost, S.thr * clampf(S.rpm * 1.4f - 0.2f, 0, 1), S.thr > S.boost ? 3.f : 6.f, dt) : 0.f;
+    float ev = E.ev ? (thr > 0 ? 0.35f : 0.f) : 0.f;  // the electric car just hums
+    voiceEngine(E, VOICES[car], eng, S.rpm, S.thr, 1.f, S.boost, false, ev, thr);
+    gP.wind = 0; gP.nitro = 0; gP.scrape = 0;
+    PauseMusicStream(S.skid);
+    for (auto &m : S.ai) PauseMusicStream(m);
+}
+
 void Audio::update(const Game &g, float dt, bool active, bool paused) {
     if (!ok) return;
     SetMasterVolume(master);
+    if (S.showOn && !showroomFrame) {  // left the car-select screen
+        S.showOn = false;
+        StopMusicStream(S.engine); StopMusicStream(S.engineBike);
+        gP.on = false;
+        S.showCar = -1;
+    }
+    showroomFrame = false;
     if (!active || paused || g.cars.empty()) { pauseLoops(); return; }
     const Car &pl = g.cars[g.focus];
     const EngineChar &E = ENGINES[std::max(0, std::min(8, pl.spec.engine))];
@@ -429,7 +523,7 @@ void Audio::update(const Game &g, float dt, bool active, bool paused) {
         if (!E.ev) PlayMusicStream(eng);
         PlayMusicStream(S.skid);
         S.loopsOn = true;
-        S.gear = 1;
+        S.gear = pl.gear;
     }
     if (E.ev && IsMusicStreamPlaying(eng)) StopMusicStream(eng);
     if (!E.ev) { if (!IsMusicStreamPlaying(eng)) PlayMusicStream(eng); UpdateMusicStream(eng); }
@@ -442,11 +536,10 @@ void Audio::update(const Game &g, float dt, bool active, bool paused) {
     float spd = fabsf(pl.fwdSpeed());
     float thrIn = g.phase == P_COUNTDOWN || g.phase == P_RACE ? in.throttle : 0.3f;
     S.thr = approach(S.thr, thrIn, 12, dt);
-    int gear = S.gear;
-    while (gear < E.gears && spd > gearTop(gear, E.gears) * top * 0.97f) gear++;
-    while (gear > 1 && spd < gearTop(gear - 1, E.gears) * top * 0.80f) gear--;
-    float r = clampf(spd / (gearTop(gear, E.gears) * top), 0, 1);
-    if (gear == 1) r = std::max(r, 0.12f + 0.3f * S.thr * clampf(1 - spd / (gearTop(1, E.gears) * top), 0, 1));  // clutch slip at launch
+    // the gearbox lives in the physics (Car::physics), so a shift is heard exactly when the power cuts
+    int gear = pl.gear;
+    float r = pl.rpm;
+    if (pl.shiftT > 0) r *= 0.94f;  // the revs sag through the shift
     if (pl.drifting) r = std::min(1.f, r + fabsf(pl.slip) * 0.3f * S.thr);          // wheelspin flares the revs
     if (g.phase == P_COUNTDOWN) r = 0.1f + 0.8f * S.thr + (S.thr > 0.95f ? 0.03f * sinf(g.t * 75) : 0.f);  // revving on the line
     if (gear != S.gear && g.phase == P_RACE) {
@@ -476,20 +569,7 @@ void Audio::update(const Game &g, float dt, bool active, bool paused) {
         }
     }
     S.boost = E.turbo ? approach(S.boost, S.thr * clampf(S.rpm * 1.4f - 0.2f, 0, 1), S.thr > S.boost ? 2.5f : 6.f, dt) : 0.f;
-    if (!E.ev) {
-        float pitch = lerpf(E.lo, E.hi, S.rpm) * (pl.nitroOn ? 1.06f : 1.f);
-        SetMusicPitch(eng, pitch);
-        SetMusicVolume(eng, E.loopVol * (0.32f + 0.4f * S.thr + 0.12f * S.rpm) * S.dip);
-    }
-    float rpmNow = 900 + (E.redline - 900) * S.rpm;
-    gP.body = E.body * (0.5f + 0.5f * S.thr) * S.dip;
-    gP.bodyHz = rpmNow / 60.f * E.pulses;
-    gP.lope = E.lope * (1 - S.rpm);  // a lumpy idle smooths out with revs
-    gP.h2 = E.h2; gP.h3 = E.h3; gP.h4 = E.h4;
-    gP.turbo = S.boost;
-    gP.turboHz = 2200 + 4200 * S.boost * S.rpm;
-    gP.ev = E.ev ? 0.25f + 0.6f * S.thr * clampf(spd / 4, 0, 1) + 0.15f * clampf(spd / top, 0, 1) : 0.f;
-    gP.evHz = E.ev ? 140 + 1900 * clampf(spd / top, 0, 1.1f) : 200.f;
+    voiceEngine(E, voiceOf(pl.spec), eng, S.rpm, S.thr, S.dip, S.boost, pl.nitroOn, clampf(spd / top, 0, 1.1f), clampf(spd / 4, 0, 1));
 
     // ---- wind, nitro, scrape, tyres
     float sp = clampf((spd - 8) / 40, 0, 1);

@@ -26,7 +26,8 @@ natively on Linux and Android, with keyboard, controller or touch.
 - **Two-way traffic.** Civilian sedans, vans, taxis and pickups drive in two lanes each way, or one way, or not at all. Traffic keeps left (as in Jamaica, Japan and the UK) or right, and density is light, normal or heavy. Oncoming near misses pay double. Traffic sounds its horn at you.
 - **Police.** Speed past a patrol car and the chase begins. Heat rises over time and brings more cops. If you're stopped next to a cop, the bust bar fills. Stay out of sight long enough to escape and earn a bonus.
 - **Drifting, nitro, score.** Drift combos up to x5. Nitro fills from drifting, drafting, near misses and escapes. Records are kept per track.
-- **Sound.** Each engine type has its own character: V8, inline four, turbo four, turbo six, rotary, flat six, V12, electric and the bike. There is a gearbox, turbo whistle and blow-off, exhaust pops, wind, tyre squeal and barrier scrape. Nearby cars and the siren come with doppler and stereo pan, plus horns, crashes and race jingles.
+- **Gearbox.** Every car has an automatic gearbox with its own torque curve: the V8s shove low down, the fours and the rotary need revs, the turbo cars lag and then kick, the electric car pulls hardest from a standstill. Low gears pull harder, and each upshift cuts the power for a moment (longer for the old manual boxes, a blink for the paddle-shift and bike gearboxes).
+- **Sound.** Each engine type has its own character: V8, inline four, turbo four, turbo six, rotary, flat six, V12, electric and the bike, and each car has its own voice on top, so two V8s don't sound the same. The revs follow the real gearbox. The selected car idles and revs on the car-select screen. There is a turbo whistle and blow-off, exhaust pops, wind, tyre squeal and barrier scrape. Nearby cars and the siren come with doppler and stereo pan, plus horns, crashes and race jingles.
 - **Controller support.** Plug a controller in or pull it out at any time. Analogue triggers, stick or d-pad steering, and menus that work with the stick. On-screen prompts match the last thing you touched (keyboard, Xbox, PlayStation or Nintendo layout). Rumble works on Linux through the kernel's force feedback.
 - **Cameras.** Chase, far and hood views, plus look back.
 
@@ -100,7 +101,7 @@ src/meshgen.*  the cars and scenery built in code (low-poly, vertex coloured)
 src/render.*   lighting with lamps and headlights, skies, fog, scenery, cameras, skid marks, smoke
 src/ui.*       HUD, minimap, menus, button prompts, saved settings and records
 src/input.*    keyboard, controller (hot-plug, triggers, rumble) and menu input
-src/audio.*    engines, gearbox, turbo, tyres, wind, sirens, horns, crashes, jingles
+src/audio.*    engines, per-car voices, showroom rev, turbo, tyres, wind, sirens, horns, crashes, jingles
 src/demo.*     the trailer recorder
 src/touch.*    on-screen phone controls
 src/platform.* Linux and Android differences (save folder, assets, app lifecycle)
