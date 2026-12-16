@@ -61,3 +61,7 @@ void scenePine(MeshBuf &mb, Vector3 base, float h, Color leaves, Color snow, std
 void sceneLamp(MeshBuf &mb, Vector3 base, Vector2 toRoad, float h);
 void sceneMountain(MeshBuf &mb, Vector3 base, float radius, float h, Color rock, Color cap, std::mt19937 &r);
 void sceneNeon(MeshBuf &mb, Vector3 c, Vector3 h, float yaw, Color col);
+void sceneBush(MeshBuf &mb, Vector3 base, float size, Color leaves, std::mt19937 &r);
+void sceneRoof(MeshBuf &mb, Vector3 top, float w, float d, std::mt19937 &r);
+void sceneStreetProp(MeshBuf &mb, Vector3 base, std::mt19937 &r);
+void scenePole(MeshBuf &mb, Vector3 base, float yaw, float h);
