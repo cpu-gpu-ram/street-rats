@@ -28,8 +28,19 @@ Commit after each phase. Everything must work on both PC and Android.
   - The sound reads `Car::gear`, `Car::rpm` and `Car::shiftT`, so a shift is heard exactly when the power cuts.
   - `VOICES` in `audio.cpp` gives each car its own pitch, idle lope, harmonics and loudness on top of its engine type.
   - `Audio::showroom` idles the selected car on the car-select screen and blips it twice whenever the car changes.
-- [ ] **C.** Bright, bouncy kart-racer style menus: main menu, a separate car-select screen (turntable, rev, stats) and
-  track select. It must be original, not a copy of Nintendo's.
+- [x] **C.** Bright, bouncy kart-racer style menus: main menu, a separate car-select screen (turntable, rev, stats) and
+  track select. It must be original, not a copy of Nintendo's. (code written in a cloud run on top of phase B; needs a
+  person to try it, on a phone too)
+  - The style lives in `ui.cpp` under "bright menu style": `sticker` (rounded panel, ink outline, hard shadow, shine on
+    buttons), `outlined` text, `title` (each letter bobs and tilts in turns of sunny colours), `brightBackdrop` (sky,
+    drifting stripes, chequered strips down the edges), `sunburst`, `arrowButton` and `spring` (the bounce).
+  - Every list (main, setup, options, pause, results) uses the same chunky rows; the selected row turns yellow and
+    springs. `Menu::popT` counts from the last change of car or track and drives the hops.
+  - Main menu: daylight over the race behind. Track select: postcards with each map along the bottom (tap one to pick it,
+    tap it again to choose), an info card on the right, the live race of that track behind. Car select: the car hops onto
+    a yellow podium in front of turning rays; the phase B rev still plays on each change.
+  - Colours: `M_INK`, `M_SUN`, `M_TANGERINE`, `M_BERRY`, `M_MINT`, `M_GRAPE`, `M_PAPER` and the sky pair. The race HUD
+    keeps the night neon look on purpose.
 - [ ] **D.** Visuals: paint reflections, wet-road lamp reflections, more scenery detail.
 - [ ] **E.** More tracks and more cars.
 - [ ] **F.** Full tests with sanitizers, APK, docs, and the 0.3.0 release.
