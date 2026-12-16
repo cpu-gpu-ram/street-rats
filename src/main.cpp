@@ -62,7 +62,7 @@ static Options parseArgs(int argc, char **argv) {
     return o;
 }
 
-static void ensureDir(const std::string &d) { mkdir(d.c_str(), 0755); }
+static void ensureDir(const std::string &d) { makeDir(d); }
 
 static Camera3D orbitCam(float yawDeg, float elev, float distance, Vector3 target, float fovy) {
     Camera3D c{};

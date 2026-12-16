@@ -3,6 +3,9 @@
 #include <sys/stat.h>
 
 #include <cstdlib>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 #include "raylib.h"
 
@@ -45,14 +48,21 @@ bool platformInBackground() { return gBackground; }
 
 bool isAndroid() { return false; }
 std::string platformDataDir() {
+#ifdef _WIN32
+    const char *app = getenv("APPDATA");  // C:/Users/<name>/AppData/Roaming
+    std::string d = app ? std::string(app) + "/street-rats/" : std::string("./");
+    if (app) makeDir(d);
+    return d;
+#else
     const char *home = getenv("HOME");
     std::string d = std::string(home ? home : ".") + "/.local/share/street-rats/";
     std::string partial;
     for (size_t i = 0; i < d.size(); i++) {
         partial += d[i];
-        if (d[i] == '/') mkdir(partial.c_str(), 0755);
+        if (d[i] == '/') makeDir(partial);
     }
     return d;
+#endif
 }
 std::string platformAssetRoot() {
     std::string p = std::string(GetApplicationDirectory()) + "assets/";
@@ -63,3 +73,11 @@ void platformInit() {}
 bool platformInBackground() { return false; }
 
 #endif
+
+void makeDir(const std::string &d) {
+#ifdef _WIN32
+    _mkdir(d.c_str());
+#else
+    mkdir(d.c_str(), 0755);
+#endif
+}
