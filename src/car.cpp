@@ -23,6 +23,34 @@ const CarSpec CARS[NUM_CARS] = {
 const CarSpec COP_SPEC = {"INTERCEPTOR", "", M_POLICE, 17.f, 29.f, 10.5f, 2.6f, 2.45f, 35.f, 1.8f, 1.0f, AWD, E_V8, "POLICE"};
 const CarSpec TRAFFIC_SPEC = {"CIVILIAN", "", M_SEDAN, 10.f, 20.f, 9.f, 3.0f, 2.2f, 30.f, 1.3f, 1.0f, FWD, E_I4, "CIVIL"};
 
+// ------------------------------------------------------------------ gearbox
+// per engine (E_V8 .. E_BIKE): gears, revs of peak torque, how much torque falls away from the peak, turbo lag, shift cut
+struct GearboxChar { int gears; float peak, fall, lag, cut; };
+static const GearboxChar GEARBOX[] = {
+    {5, 0.45f, 0.35f, 0.00f, 0.13f},  // E_V8: big low-down shove, slow manual shifts
+    {5, 0.72f, 0.45f, 0.00f, 0.12f},  // E_I4: needs revs
+    {6, 0.62f, 0.40f, 0.22f, 0.11f},  // E_I4T: turbo lag, then a kick
+    {6, 0.60f, 0.40f, 0.25f, 0.11f},  // E_I6T: big turbo, lag low down
+    {5, 0.80f, 0.50f, 0.00f, 0.11f},  // E_ROTARY: all at the top
+    {6, 0.68f, 0.40f, 0.00f, 0.08f},  // E_FLAT6: paddle shifts
+    {7, 0.62f, 0.35f, 0.00f, 0.07f},  // E_V12: flat and quick
+    {1, 0.00f, 0.35f, 0.00f, 0.00f},  // E_EV: one gear, full torque from zero, fades at speed
+    {6, 0.75f, 0.45f, 0.00f, 0.06f},  // E_BIKE: quickshifter
+};
+static const GearboxChar &gbox(int e) { return GEARBOX[std::max(0, std::min(8, e))]; }
+int engineGears(int engine) { return gbox(engine).gears; }
+// closer ratios up high, like a real gearbox
+float gearTop(int gear, int gears) { return 1.04f * powf((float)gear / gears, 0.75f); }
+float torqueCurve(int engine, float r) {
+    const GearboxChar &G = gbox(engine);
+    r = clampf(r, 0.f, 1.f);
+    float d = r - G.peak;
+    float t = 1.f - G.fall * d * d / (d < 0 ? std::max(G.peak * G.peak, 0.01f) : std::max((1 - G.peak) * (1 - G.peak), 0.01f));
+    if (G.lag > 0) t *= 1.f - G.lag * clampf(1 - r / 0.45f, 0.f, 1.f);  // boost builds with revs
+    return clampf(t, 0.3f, 1.f);
+}
+float shiftCut(int engine) { return gbox(engine).cut; }
+
 int perfIndex(const CarSpec &s) {
     // weights fitted to bot lap times on all five tracks (./street_rats --bench): grip matters most
     float pi = 208 + (s.top - 24) * 17 + (s.accel - 12) * 12.4f + (s.grip - 8) * 40 + (s.steer - 2.2f) * 6 + (s.brake - 30) * 7;
@@ -85,13 +113,34 @@ void Car::physics(float dt, const CarInput &in, const Track &tr) {
     float top = spec.top * topMul * (nitroOn ? 1 + 0.27f * spec.nitroPow : 1.f) * (boostT > 0 ? 1.05f : 1.f);
     // traction: four-wheel drive puts its power down on any surface
     float traction = spec.drive == AWD ? 1.f : lerpf(1.f, surface, 0.6f);
-    float acc = spec.accel * accelMul * traction + (nitroOn ? 11.f * spec.nitroPow : 0.f);
     float brakeDecel = spec.brake * (0.75f + 0.25f * surface);
+
+    // ---- gearbox: shift on the revs of the car's own top speed (not the nitro-boosted one)
+    int gears = engineGears(spec.engine);
+    float gtop = std::max(5.f, spec.top * topMul);
+    shiftedUp = false;
+    shiftT = std::max(0.f, shiftT - dt);
+    if (gear > gears) gear = gears;
+    if (gear < gears && vf > gearTop(gear, gears) * gtop * 0.97f && shiftT <= 0) {
+        gear++;
+        shiftedUp = true;
+        if (in.throttle > 0.3f) shiftT = shiftCut(spec.engine);  // lifting off already: no cut to feel
+    }
+    while (gear > 1 && vf < gearTop(gear - 1, gears) * gtop * 0.80f) gear--;
+    float revs = clampf(fabsf(vf) / (gearTop(gear, gears) * gtop), 0.f, 1.f);
+    if (gear == 1) revs = std::max(revs, 0.12f + 0.3f * in.throttle * clampf(1 - fabsf(vf) / (gearTop(1, gears) * gtop), 0.f, 1.f));  // clutch slip
+    rpm = revs;
+    // pull: the torque curve at these revs, more in low gears (shorter ratios), nothing while a shift is in progress.
+    // Scaled so a full run through the gears gives about the same time to top speed as the old flat pull.
+    float gearMul = gears > 1 ? lerpf(1.10f, 1.05f, (gear - 1) / (float)(gears - 1)) : 1.f;
+    float pull = torqueCurve(spec.engine, revs) * gearMul * 1.25f * (shiftT > 0 ? 0.08f : 1.f);
+    if (nitroOn) pull = std::max(pull, 0.6f);  // nitro carries through a shift
+    float engAcc = spec.accel * accelMul * traction * pull + (nitroOn ? 11.f * spec.nitroPow : 0.f);
 
     // ---- engine and brakes (along the heading)
     if (in.throttle > 0.01f) {
         if (vf < -0.5f) vf += brakeDecel * in.throttle * dt;
-        else if (vf < top) vf = std::min(top, vf + acc * in.throttle * clampf((top - vf) / (top * 0.35f), 0.f, 1.f) * dt);
+        else if (vf < top) vf = std::min(top, vf + engAcc * in.throttle * clampf((top - vf) / (top * 0.35f), 0.f, 1.f) * dt);
     }
     if (in.brake > 0.01f) {
         if (vf > 0.5f) vf = std::max(0.f, vf - brakeDecel * in.brake * dt);

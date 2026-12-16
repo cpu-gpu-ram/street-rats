@@ -508,7 +508,10 @@ int main(int argc, char **argv) {
             }
         }
         audio.master = prefs.volume / 10.f;
+        bool showroom = state == ST_MENU && menu.screen == SC_CAR;
+        audio.showroomFrame = showroom;
         audio.update(state == ST_RACE ? game : demo, dt, state == ST_RACE, paused || (state == ST_RACE && game.phase == P_RESULTS));
+        if (showroom) audio.showroom(menu.sel, dt);
 
         // ---------------- draw
         BeginDrawing();

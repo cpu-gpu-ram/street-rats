@@ -20,9 +20,27 @@ Commit after each phase. Everything must work on both PC and Android.
     Space and controller A are now nitro.
   - Easier: gentler rival skill curve and catch-up, fewer and slower-arriving cops, slower busts, quicker escapes, and
     walls that the player glances off.
-- [ ] **B.** Realistic acceleration (gear torque curve, shift cut) and a distinct engine sound per car, with a rev on select.
-- [ ] **C.** Bright, bouncy kart-racer style menus: main menu, a separate car-select screen (turntable, rev, stats) and
-  track select. It must be original, not a copy of Nintendo's.
+- [x] **B.** Realistic acceleration (gear torque curve, shift cut) and a distinct engine sound per car, with a rev on select.
+  (code written in a cloud run, needs a person to try it: feel and sound by ear)
+  - The gearbox moved from the sound code into `Car::physics` (`car.cpp`): `GEARBOX` holds gears, torque peak, fall-off,
+    turbo lag and shift cut per engine type. `gearMul` makes low gears pull harder. The scale (1.25) was fitted so time to
+    top speed stays close to 0.2 (the cars with long shift cuts are a little slower, the electric one a little quicker).
+  - The sound reads `Car::gear`, `Car::rpm` and `Car::shiftT`, so a shift is heard exactly when the power cuts.
+  - `VOICES` in `audio.cpp` gives each car its own pitch, idle lope, harmonics and loudness on top of its engine type.
+  - `Audio::showroom` idles the selected car on the car-select screen and blips it twice whenever the car changes.
+- [x] **C.** Bright, bouncy kart-racer style menus: main menu, a separate car-select screen (turntable, rev, stats) and
+  track select. It must be original, not a copy of Nintendo's. (code written in a cloud run on top of phase B; needs a
+  person to try it, on a phone too)
+  - The style lives in `ui.cpp` under "bright menu style": `sticker` (rounded panel, ink outline, hard shadow, shine on
+    buttons), `outlined` text, `title` (each letter bobs and tilts in turns of sunny colours), `brightBackdrop` (sky,
+    drifting stripes, chequered strips down the edges), `sunburst`, `arrowButton` and `spring` (the bounce).
+  - Every list (main, setup, options, pause, results) uses the same chunky rows; the selected row turns yellow and
+    springs. `Menu::popT` counts from the last change of car or track and drives the hops.
+  - Main menu: daylight over the race behind. Track select: postcards with each map along the bottom (tap one to pick it,
+    tap it again to choose), an info card on the right, the live race of that track behind. Car select: the car hops onto
+    a yellow podium in front of turning rays; the phase B rev still plays on each change.
+  - Colours: `M_INK`, `M_SUN`, `M_TANGERINE`, `M_BERRY`, `M_MINT`, `M_GRAPE`, `M_PAPER` and the sky pair. The race HUD
+    keeps the night neon look on purpose.
 - [ ] **D.** Visuals: paint reflections, wet-road lamp reflections, more scenery detail.
 - [ ] **E.** More tracks and more cars.
 - [ ] **F.** Full tests with sanitizers, APK, docs, and the 0.3.0 release.
@@ -45,6 +63,16 @@ Commit after each phase. Everything must work on both PC and Android.
 | `--autotest 150 --track 4 --car 10` (Whiteout) | PASS, finished 1st |
 
 Harbour Lights, Sunset Mesa and the sanitizers were not run on phase A.
+
+## Phase B test results (2026-12-15, cloud: Xvfb + software OpenGL, no audio device)
+
+| Run | Before phase B | After phase B |
+|---|---|---|
+| `--autotest 150` (Dusk Circuit, RAT ROD) | PASS, 2nd, 1:24.50, best lap 0:24.90 | PASS, 1st, 1:23.49, best lap 0:25.30 |
+| `--autotest 170 --touch` | | PASS, 1st, 1:24.39, best lap 0:25.82 |
+| `--autotest 150 --track 4 --car 10` (Whiteout, RONIN) | PASS, 1st (phase A) | PASS, 1st, 1:42.07, best lap 0:30.51 |
+
+The sound changes compile but could not be heard here (no audio device in the cloud).
 
 ## Build and test
 
