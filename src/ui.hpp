@@ -29,6 +29,9 @@ enum MenuAct { MA_NONE, MA_START, MA_QUIT, MA_RESUME, MA_RESTART, MA_TO_MENU, MA
 
 struct Menu {
     Screen screen = SC_MAIN;
+    Screen popScreen = SC_MAIN;
+    int popSel = -1;
+    float popT = 9;  // seconds since the browsed car or track changed: drives the bounce
     int sel = 0;
     float t = 0;
     int previewTrack = -1;  // the track being browsed; the race behind the menu shows it

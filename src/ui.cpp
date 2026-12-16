@@ -205,6 +205,8 @@ void hints(const std::vector<Hint> &h, float x, float y, float size) {
         total += w;
     }
     total += sep * (h.size() - 1);
+    float k = size / 22.f;
+    DrawRectangleRounded({x - total / 2 - 16 * k, y - size * 0.95f, total + 32 * k, size * 1.9f}, 1, 12, fadeC(C_INK, 0.6f));
     float cx = x - total / 2;
     for (size_t i = 0; i < h.size(); i++) {
         float gx = cx;
@@ -228,6 +230,102 @@ void drawToast() {
     text(gInput.toast, cx, r.y + 9 * k, 24 * k, fadeC(C_WHITE, a), 1);
 }
 
+// ------------------------------------------------------------------ bright menu style (0.3 phase C)
+// Chunky stickers with thick ink outlines, sunny colours and springy motion. Our own look: no borrowed logos or layouts.
+static const Color M_INK = {28, 22, 52, 255};
+static const Color M_SKY_TOP = {64, 156, 255, 255}, M_SKY_LOW = {150, 228, 255, 255};
+static const Color M_SUN = {255, 208, 40, 255}, M_TANGERINE = {255, 128, 32, 255}, M_BERRY = {240, 58, 120, 255};
+static const Color M_MINT = {56, 214, 140, 255}, M_GRAPE = {128, 84, 232, 255}, M_PAPER = {255, 252, 240, 255};
+
+// both windings, so a triangle shows whichever way round its corners are listed (one of the two is culled)
+static void tri(Vector2 a, Vector2 b, Vector2 c, Color col) { DrawTriangle(a, b, c, col); DrawTriangle(a, c, b, col); }
+
+// A spring: 1 at rest, overshoots after a change (t = seconds since the change).
+static float spring(float t, float amount = 0.16f) { return 1 + amount * expf(-7 * t) * sinf(t * 22 + 0.6f) * (t < 2 ? 1 : 0); }
+
+// text with no drop shadow, for dark text on light panels
+static void ink(const std::string &s, float x, float y, float size, Color c, int align = 0) {
+    Vector2 m = MeasureTextEx(gFont, s.c_str(), size, size * 0.02f);
+    if (align == 1) x -= m.x / 2;
+    else if (align == 2) x -= m.x;
+    DrawTextEx(gFont, s.c_str(), {roundf(x), roundf(y)}, size, size * 0.02f, c);
+}
+
+// text with a thick ink outline and a hard drop shadow
+static void outlined(const std::string &s, float x, float y, float size, Color fill, int align = 0, float rot = 0) {
+    Vector2 m = MeasureTextEx(gFont, s.c_str(), size, size * 0.02f);
+    Vector2 org = {align == 1 ? m.x / 2 : align == 2 ? m.x : 0, m.y / 2};
+    float o = std::max(1.5f, size * 0.07f);
+    Vector2 p = {x, y + m.y / 2};
+    DrawTextPro(gFont, s.c_str(), {p.x + o * 0.9f, p.y + o * 1.6f}, org, rot, size, size * 0.02f, fadeC(M_INK, 0.6f));
+    for (int i = 0; i < 12; i++) {
+        float a = i * 2 * PI / 12;
+        DrawTextPro(gFont, s.c_str(), {p.x + cosf(a) * o, p.y + sinf(a) * o}, org, rot, size, size * 0.02f, M_INK);
+    }
+    DrawTextPro(gFont, s.c_str(), p, org, rot, size, size * 0.02f, fill);
+}
+
+// a rounded sticker: hard shadow, ink outline, fill with a lighter top half
+static void sticker(Rectangle r, Color fill, float k, float round = 0.35f) {
+    float o = 3.5f * k;
+    DrawRectangleRounded({r.x + 2 * k, r.y + 6 * k, r.width, r.height}, round, 10, fadeC(M_INK, 0.45f));
+    DrawRectangleRounded({r.x - o, r.y - o, r.width + 2 * o, r.height + 2 * o}, round, 10, M_INK);
+    DrawRectangleRounded(r, round, 10, fill);
+    if (r.height > 90 * k) return;  // panels stay flat; the shine is for buttons
+    Rectangle top = {r.x + r.height * 0.18f, r.y + r.height * 0.1f, r.width - r.height * 0.36f, r.height * 0.32f};
+    DrawRectangleRounded(top, 1, 8, fadeC(WHITE, 0.32f));
+}
+
+static Rectangle scaled(Rectangle r, float s) {
+    return {r.x + r.width * (1 - s) / 2, r.y + r.height * (1 - s) / 2, r.width * s, r.height * s};
+}
+
+// sky, slow diagonal stripes and a chequered band along the bottom
+static void brightBackdrop(float t) {
+    float sw = GetScreenWidth(), sh = GetScreenHeight(), k = uiScale();
+    DrawRectangleGradientV(0, 0, (int)sw, (int)sh, M_SKY_TOP, M_SKY_LOW);
+    float gap = 90 * k, w = 34 * k, off = fmodf(t * 30 * k, gap);
+    for (float x = -sh - gap + off; x < sw + gap; x += gap) {
+        Vector2 a = {x, sh}, b = {x + sh, 0}, c = {x + sh + w, 0}, d = {x + w, sh};
+        tri(a, c, b, fadeC(WHITE, 0.08f));
+        tri(a, d, c, fadeC(WHITE, 0.08f));
+    }
+    float cs = 16 * k, coff = fmodf(t * 40 * k, 2 * cs);  // chequered strips down both edges
+    for (int side = 0; side < 2; side++) {
+        float x0 = side ? sw - 2 * cs : 0;
+        DrawRectangle((int)(side ? x0 - 4 * k : 2 * cs), 0, (int)(4 * k), (int)sh, M_INK);
+        for (int col = 0; col < 2; col++)
+            for (float y = -2 * cs + coff; y < sh; y += cs) {
+                int iy = (int)lroundf((y - coff) / cs);
+                DrawRectangleRec({x0 + col * cs, y, cs + 1, cs + 1}, ((iy + col) & 1) ? M_INK : M_PAPER);
+            }
+    }
+}
+
+// rays turning slowly behind something
+static void sunburst(Vector2 c, float radius, float rot, Color a, Color b) {
+    const int n = 18;
+    DrawCircleV(c, radius, b);
+    for (int i = 0; i < n; i += 2) {
+        float a0 = rot + i * 2 * PI / n, a1 = rot + (i + 1) * 2 * PI / n;
+        tri(c, {c.x + cosf(a1) * radius, c.y + sinf(a1) * radius}, {c.x + cosf(a0) * radius, c.y + sinf(a0) * radius}, a);
+    }
+}
+
+// a round arrow button that nods in its direction
+static bool arrowButton(Vector2 c, float r, int dir, float t, const MenuInput &in, float k) {
+    c.x += dir * sinf(t * 6) * 4 * k;
+    bool over = CheckCollisionPointCircle(in.mouse, c, r * 1.2f);
+    float s = over ? 1.1f : 1;
+    DrawCircleV({c.x + 2 * k, c.y + 6 * k}, r * s, fadeC(M_INK, 0.45f));
+    DrawCircleV(c, r * s + 3.5f * k, M_INK);
+    DrawCircleV(c, r * s, M_SUN);
+    float q = r * 0.45f;
+    Vector2 tip = {c.x + dir * q * 1.1f, c.y}, u = {c.x - dir * q * 0.7f, c.y - q}, d = {c.x - dir * q * 0.7f, c.y + q};
+    tri(tip, u, d, M_INK);
+    return in.click && over;
+}
+
 // ------------------------------------------------------------------ generic list
 struct Row {
     std::string label, value;
@@ -238,6 +336,9 @@ struct Row {
 
 // Draws a vertical list and handles keys, mouse and pad. Returns the row confirmed, or -1.
 // delta: -1/+1 when left/right (or a click on the value) changes the selected row's value.
+// Rows are chunky stickers; the selected one turns sunny yellow and springs when it is picked.
+static float sListPop = 9;
+static int sListSel = -1;
 static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx, float y0, float w, int &delta, float rowH = 54, float rowGap = 10) {
     float k = uiScale(), rh = rowH * k, gap = rowGap * k;
     int n = (int)rows.size();
@@ -245,6 +346,8 @@ static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx,
     sel = std::max(0, std::min(n - 1, sel));
     if (in.up) sel = (sel + n - 1) % n;
     if (in.down) sel = (sel + 1) % n;
+    if (sel != sListSel) { sListSel = sel; sListPop = 0; }
+    sListPop += GetFrameTime();
     int hit = -1;
     float ts = std::min(26.f, rowH * 0.5f) * k;
     for (int i = 0; i < n; i++) {
@@ -256,25 +359,34 @@ static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx,
             if (rows[i].value.empty()) hit = i;
             else delta = in.mouse.x > r.x + r.width / 2 ? 1 : -1;
         }
+    }
+    for (int i = 0; i < n; i++) {
+        Rectangle r = {cx - w / 2, y0 + i * (rh + gap), w, rh};
         bool hl = i == sel;
-        DrawRectangleRec(r, hl ? Color{255, 60, 160, 70} : Color{10, 8, 24, 170});
-        DrawRectangleLinesEx(r, hl ? 3 * k : 1.5f * k, hl ? C_PINK : fadeC(C_WHITE, 0.25f));
-        if (hl) DrawRectangle((int)r.x, (int)r.y, (int)(6 * k), (int)r.height, C_PINK);
+        if (hl) r = scaled(r, spring(sListPop, 0.07f) + 0.03f);
+        sticker(r, hl ? M_SUN : M_PAPER, k, 0.45f);
+        Color tc = rows[i].col.r == C_WHITE.r && rows[i].col.g == C_WHITE.g ? M_INK : rows[i].col.r == C_PINK.r && rows[i].col.g == C_PINK.g ? M_BERRY : rows[i].col;
+        float ty = r.y + (r.height - ts) / 2 - 1 * k;
+        if (hl) {  // a little ink pointer that nods towards the row
+            float px = r.x - 22 * k + sinf(sListPop * 7) * 4 * k, py = r.y + r.height / 2;
+            tri({px + 14 * k, py}, {px, py - 10 * k}, {px, py + 10 * k}, M_INK);
+        }
         if (rows[i].value.empty()) {
-            text(rows[i].label, cx, r.y + (rh - ts * 1.15f) / 2, ts * 1.15f, rows[i].col, 1);
+            ink(rows[i].label, cx, r.y + (r.height - ts * 1.15f) / 2 - 1 * k, ts * 1.15f, tc, 1);
         } else if (rows[i].bar >= 0) {
-            text(rows[i].label, r.x + 26 * k, r.y + (rh - ts) / 2, ts, rows[i].col);
-            float bw = w * 0.34f, bx = r.x + r.width - 24 * k - bw - textW(rows[i].value, ts) - 18 * k, by = r.y + rh / 2 - 7 * k;
-            for (int s = 0; s < 10; s++) {
-                float sx = bx + s * bw / 10;
-                bool on = (s + 0.5f) / 10.f < rows[i].bar;
-                Color sc = on ? mixC(C_GREEN, C_RED, s / 9.f) : fadeC(C_WHITE, 0.15f);
-                DrawRectangleRec({sx, by, bw / 10 - 3 * k, 14 * k}, sc);
+            ink(rows[i].label, r.x + 26 * k, ty, ts, tc);
+            float bw = w * 0.34f, bx = r.x + r.width - 24 * k - bw - textW(rows[i].value, ts) - 18 * k, by = r.y + r.height / 2 - 8 * k;
+            for (int s2 = 0; s2 < 10; s2++) {
+                float sx = bx + s2 * bw / 10;
+                bool on = (s2 + 0.5f) / 10.f < rows[i].bar;
+                Rectangle seg = {sx, by, bw / 10 - 3 * k, 16 * k};
+                DrawRectangleRounded(seg, 0.4f, 4, on ? (s2 < 5 ? mixC(M_MINT, M_SUN, s2 / 4.f) : mixC(M_TANGERINE, M_BERRY, (s2 - 5) / 4.f)) : fadeC(M_INK, 0.12f));
+                if (on) DrawRectangleRoundedLinesEx(seg, 0.4f, 4, 1.5f * k, M_INK);
             }
-            text(rows[i].value, r.x + r.width - 24 * k, r.y + (rh - ts) / 2, ts, hl ? C_YELLOW : C_CYAN, 2);
+            ink(rows[i].value, r.x + r.width - 24 * k, ty, ts, hl ? M_INK : M_GRAPE, 2);
         } else {
-            text(rows[i].label, r.x + 26 * k, r.y + (rh - ts) / 2, ts, rows[i].col);
-            text("<  " + rows[i].value + "  >", r.x + r.width - 24 * k, r.y + (rh - ts) / 2, ts, hl ? C_YELLOW : C_CYAN, 2);
+            ink(rows[i].label, r.x + 26 * k, ty, ts, tc);
+            ink("<  " + rows[i].value + "  >", r.x + r.width - 24 * k, ty, ts, hl ? M_INK : M_GRAPE, 2);
         }
     }
     if (in.confirm && hit < 0) {
@@ -284,25 +396,54 @@ static int list(MenuInput &in, int &sel, const std::vector<Row> &rows, float cx,
     if (in.left) delta = -1;
     if (in.right) delta = 1;
     if (delta != 0 && rows[sel].value.empty()) delta = 0;
+    if (delta != 0) sListPop = 0.05f;  // a small kick when a value changes
     return hit;
 }
 
 static void dim(float a) { DrawRectangle(0, 0, GetScreenWidth(), GetScreenHeight(), fadeC(C_INK, a)); }
 
+// The heading: every letter bobs on its own beat, in turns of sunny colours, with an ink outline.
 static void title(const std::string &s, float y, float size) {
-    float k = uiScale(), cx = GetScreenWidth() / 2.f;
-    text(s, cx + 4 * k, y + 3 * k, size * k, fadeC(C_CYAN, 0.8f), 1);
-    text(s, cx, y, size * k, C_PINK, 1);
+    float k = uiScale(), cx = GetScreenWidth() / 2.f, sz = size * k, t = (float)GetTime();
+    static const Color cols[] = {M_SUN, M_TANGERINE, M_BERRY, M_MINT, {90, 200, 255, 255}};
+    float total = textW(s, sz), x = cx - total / 2;
+    int ci = 0;
+    for (size_t i = 0; i < s.size(); i++) {
+        std::string ch(1, s[i]);
+        float cw = textW(ch, sz) + sz * 0.02f;
+        if (s[i] != ' ') {
+            float bob = sinf(t * 4 + i * 0.55f) * 5 * k, rot = sinf(t * 3 + i * 0.8f) * 4;
+            outlined(ch, x + cw / 2, y + bob, sz, cols[ci++ % 5], 1, rot);
+        }
+        x += cw;
+    }
 }
 
-static void statBar(const char *name, const std::string &val, float v, float x, float y, float w) {
+static void statBar(const char *name, const std::string &val, float v, float x, float y, float w, Color col = M_MINT) {
     float k = uiScale();
-    text(name, x, y, 19 * k, fadeC(C_WHITE, 0.8f));
+    ink(name, x, y, 19 * k, fadeC(M_INK, 0.75f));
     float lx = x + 112 * k, lw = w - 112 * k - (val.empty() ? 0 : 92 * k);
-    Rectangle r = {lx, y + 5 * k, lw, 12 * k};
-    DrawRectangleRec(r, fadeC(C_WHITE, 0.15f));
-    DrawRectangleRec({r.x, r.y, r.width * clampf(v, 0.05f, 1), r.height}, C_CYAN);
-    if (!val.empty()) text(val, x + w, y, 19 * k, C_WHITE, 2);
+    Rectangle r = {lx, y + 4 * k, lw, 15 * k};
+    DrawRectangleRounded(r, 1, 8, fadeC(M_INK, 0.12f));
+    Rectangle f = {r.x, r.y, r.width * clampf(v, 0.06f, 1), r.height};
+    DrawRectangleRounded(f, 1, 8, col);
+    DrawRectangleRounded({f.x + 4 * k, f.y + 2 * k, std::max(0.f, f.width - 8 * k), f.height * 0.3f}, 1, 6, fadeC(WHITE, 0.4f));
+    DrawRectangleRoundedLinesEx(f, 1, 8, 2 * k, M_INK);
+    if (!val.empty()) ink(val, x + w, y, 19 * k, M_INK, 2);
+}
+
+// splits text into lines no wider than w
+static std::vector<std::string> wrap(const std::string &s, float size, float w) {
+    std::vector<std::string> out;
+    std::istringstream words(s);
+    std::string word, line;
+    while (words >> word) {
+        std::string tryL = line.empty() ? word : line + " " + word;
+        if (!line.empty() && textW(tryL, size) > w) { out.push_back(line); line = word; }
+        else line = tryL;
+    }
+    if (!line.empty()) out.push_back(line);
+    return out;
 }
 
 void trackMap(const Track &tr, Rectangle box, float lineW, Color col, bool raceLine) {
@@ -343,14 +484,25 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
     MenuAct act = MA_NONE;
     previewTrack = screen == SC_TRACK ? sel : -1;
 
+    if (sel != popSel || screen != popScreen) { popSel = sel; popScreen = screen; popT = 0; }
+    popT += GetFrameTime();
+    auto skyVeil = [&](float depth) {  // daylight pouring over the top of the race behind
+        dim(0.15f);
+        DrawRectangleGradientV(0, 0, (int)sw, (int)(depth * k), fadeC(M_SKY_TOP, 0.9f), fadeC(M_SKY_TOP, 0));
+    };
+
     if (screen == SC_MAIN) {
-        dim(0.35f);
-        title("STREET RATS", 34 * k, 100);
-        text("street racing after dark", cx, 146 * k, 26 * k, C_CYAN, 1);
+        skyVeil(260);
+        title("STREET RATS", 30 * k, 100);
+        std::string sub = "street racing after dark";
+        float subW = textW(sub, 24 * k) + 40 * k;
+        Rectangle chip = scaled({cx - subW / 2, 140 * k, subW, 38 * k}, 1 + 0.03f * sinf(t * 3));
+        sticker(chip, M_BERRY, k, 1);
+        ink(sub, cx, chip.y + chip.height / 2 - 13 * k, 24 * k, M_PAPER, 1);
         std::vector<Row> rows = {{"RACE"}, {"TRACK: " + std::string(TRACKS[p.race.track].name)}, {"CAR: " + std::string(CARS[p.race.car].name)},
                                  {"RACE SETUP"}, {"OPTIONS"}, {"HOW TO PLAY"}};
         if (desktop) rows.push_back({"QUIT", "", C_PINK});
-        int h = list(in, sel, rows, cx, 196 * k, 440 * k, delta, 50, 8);
+        int h = list(in, sel, rows, cx, 204 * k, 440 * k, delta, 50, 9);
         if (h == 0) act = MA_START;
         if (h == 1) { go(SC_TRACK); sel = p.race.track; }
         if (h == 2) { go(SC_CAR); sel = p.race.car; }
@@ -359,7 +511,9 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         if (h == 5) go(SC_HELP);
         if (h == 6) act = MA_QUIT;
         std::string rec = "BEST SCORE " + commas(r.bestScore) + "     WINS " + std::to_string(r.wins) + " / " + std::to_string(r.races);
-        text(rec, cx, sh - 78 * k, 22 * k, fadeC(C_WHITE, 0.75f), 1);
+        float rw = textW(rec, 20 * k) + 36 * k;
+        sticker({cx - rw / 2, sh - 96 * k, rw, 32 * k}, M_PAPER, k, 1);
+        ink(rec, cx, sh - 96 * k + 5 * k, 20 * k, M_INK, 1);
         hints({{"select", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"move", "ARROWS", 101}, {desktop ? "quit" : "back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}},
               cx, sh - 30 * k, 22 * k);
         if (in.back && desktop) act = MA_QUIT;
@@ -367,27 +521,45 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         int n = NUM_TRACKS;
         if (in.left || in.prevTab || in.up) sel = (sel + n - 1) % n;
         if (in.right || in.nextTab || in.down) sel = (sel + 1) % n;
+        bool choose = in.confirm;
+        // postcards along the bottom; the chosen one hops up and turns sunny
+        float cw = 196 * k, ch = 150 * k, gap = 22 * k, cy = 500 * k, x0 = cx - (n * cw + (n - 1) * gap) / 2;
+        for (int i = 0; i < n; i++) {
+            Rectangle cr = {x0 + i * (cw + gap), cy, cw, ch};
+            if (in.click && CheckCollisionPointRec(in.mouse, cr)) {
+                if (i == sel) choose = true;
+                else sel = i;
+            }
+        }
+        Rectangle info = {cx + 70 * k, 100 * k, 540 * k, 370 * k};
+        if (in.click && CheckCollisionPointRec(in.mouse, info)) choose = true;
         previewTrack = sel;
-        dim(0.45f);
-        title("CHOOSE TRACK", 26 * k, 60);
+        skyVeil(200);
+        title("CHOOSE TRACK", 22 * k, 60);
+        for (int i = 0; i < n; i++) {
+            bool on = i == sel;
+            Rectangle cr = {x0 + i * (cw + gap), cy, cw, ch};
+            if (on) { cr = scaled(cr, spring(popT, 0.1f) + 0.1f); cr.y -= 16 * k + sinf(t * 4) * 3 * k; }
+            sticker(cr, on ? M_SUN : M_PAPER, k, 0.18f);
+            trackMap(::previewTrack(i), {cr.x + 18 * k, cr.y + 12 * k, cr.width - 36 * k, cr.height - 50 * k}, (on ? 5.f : 4.f) * k, M_INK);
+            ink(TRACKS[i].name, cr.x + cr.width / 2, cr.y + cr.height - 32 * k, 16 * k, on ? M_INK : fadeC(M_INK, 0.75f), 1);
+        }
         const Track &tr = ::previewTrack(sel);
         const TrackDef &d = TRACKS[sel];
-        Rectangle box = {cx - 590 * k, 112 * k, 560 * k, 430 * k};
-        DrawRectangleRec(box, {10, 8, 24, 190});
-        DrawRectangleLinesEx(box, 2 * k, fadeC(C_WHITE, 0.25f));
-        trackMap(tr, {box.x + 30 * k, box.y + 30 * k, box.width - 60 * k, box.height - 60 * k}, 9 * k, fadeC(C_WHITE, 0.85f), true);
-        text("racing line", box.x + box.width - 14 * k, box.y + box.height - 30 * k, 16 * k, fadeC(C_PINK, 0.8f), 2);
-        float x = cx + 30 * k, y = 120 * k;
-        text(d.name, x, y, 50 * k, C_YELLOW);
-        y += 62 * k;
-        text(d.blurb, x, y, 22 * k, fadeC(C_WHITE, 0.9f));
-        y += 34 * k;
-        text(d.conditions, x, y, 20 * k, C_CYAN);
-        y += 46 * k;
+        Rectangle ib = scaled(info, spring(popT, 0.03f));
+        sticker(ib, M_PAPER, k, 0.08f);
+        float x = ib.x + 28 * k, y = ib.y + 18 * k, iw = ib.width - 56 * k;
+        outlined(d.name, x, y, 42 * k, M_SUN);
+        y += 56 * k;
+        for (auto &ln : wrap(d.blurb, 20 * k, iw)) { ink(ln, x, y, 20 * k, M_INK); y += 26 * k; }
+        float condW = textW(d.conditions, 17 * k) + 24 * k;
+        sticker({x, y + 4 * k, condW, 28 * k}, M_GRAPE, k, 1);
+        ink(d.conditions, x + 12 * k, y + 8 * k, 17 * k, M_PAPER);
+        y += 44 * k;
         auto line = [&](const char *a, const std::string &b) {
-            text(a, x, y, 22 * k, fadeC(C_WHITE, 0.6f));
-            text(b, x + 520 * k, y, 22 * k, C_WHITE, 2);
-            y += 34 * k;
+            ink(a, x, y, 19 * k, fadeC(M_INK, 0.6f));
+            ink(b, x + iw, y, 19 * k, M_INK, 2);
+            y += 27 * k;
         };
         char b[64];
         snprintf(b, sizeof b, "%.2f km", tr.length * METRES / 1000.f);
@@ -399,35 +571,29 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         line("GRIP", b);
         static const char *busy[] = {"QUIET", "NORMAL", "BUSY"};
         line("TRAFFIC", busy[d.traffic]);
-        y += 10 * k;
         std::string rec = r.bestLap[sel] > 0 ? lapTime(r.bestLap[sel]) + "  (" + r.bestLapCar[sel] + ")" : "no lap yet";
         line("YOUR RECORD", rec);
-        for (int i = 0; i < n; i++)
-            DrawCircleV({cx - (n - 1) * 14 * k + i * 28 * k, sh - 92 * k}, (i == sel ? 7.f : 5.f) * k, i == sel ? C_PINK : fadeC(C_WHITE, 0.35f));
         hints({{"choose", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"browse", "< >", GAMEPAD_BUTTON_RIGHT_TRIGGER_1}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}},
-              cx, sh - 34 * k, 22 * k);
-        if (in.confirm || (in.click && CheckCollisionPointRec(in.mouse, {cx, 100 * k, 600 * k, 500 * k}))) {
-            p.race.track = sel; p.save(); go(SC_MAIN); sel = 1;
-        } else if (in.click && CheckCollisionPointRec(in.mouse, box)) {
-            sel = (sel + 1) % n;
-        }
-        if (in.back) { go(SC_MAIN); sel = 1; }
+              cx, sh - 24 * k, 20 * k);
+        if (choose) { p.race.track = sel; p.save(); go(SC_MAIN); sel = 1; }
+        else if (in.back) { go(SC_MAIN); sel = 1; }
     } else if (screen == SC_CAR) {
         // a showroom of its own: wipe the race behind (colour and depth) so nothing cuts through the car
         rlDrawRenderBatchActive();
         rlClearScreenBuffers();
-        DrawRectangleGradientV(0, 0, (int)sw, (int)sh, {30, 18, 58, 255}, {10, 8, 22, 255});
-        title("CHOOSE YOUR RIDE", 22 * k, 56);
+        brightBackdrop(t);
         int n = NUM_CARS;
         if (in.left || in.prevTab) sel = (sel + n - 1) % n;
         if (in.right || in.nextTab) sel = (sel + 1) % n;
-        Rectangle lb = {cx - 560 * k, 250 * k, 80 * k, 80 * k}, rb = {cx + 480 * k, 250 * k, 80 * k, 80 * k};
-        if (in.click && CheckCollisionPointRec(in.mouse, lb)) sel = (sel + n - 1) % n;
-        if (in.click && CheckCollisionPointRec(in.mouse, rb)) sel = (sel + 1) % n;
-        text("<", lb.x + lb.width / 2, lb.y, 80 * k, C_PINK, 1);
-        text(">", rb.x + rb.width / 2, rb.y, 80 * k, C_PINK, 1);
+        if (arrowButton({cx - 520 * k, 250 * k}, 38 * k, -1, t, in, k)) sel = (sel + n - 1) % n;
+        if (arrowButton({cx + 520 * k, 250 * k}, 38 * k, 1, t, in, k)) sel = (sel + 1) % n;
+        if (sel != popSel) { popSel = sel; popT = 0; }
 
-        // turntable
+        // the turntable gets its own viewport, the same shape as the screen, above the stats
+        float vh = 330 * k, vw = vh * sw / sh, vx = (sw - vw) / 2, vy = 70 * k;
+        sunburst({cx, vy + vh * 0.55f}, 330 * k, t * 0.12f, fadeC(WHITE, 0.28f), fadeC(WHITE, 0.1f));
+        title("CHOOSE YOUR RIDE", 18 * k, 56);
+
         Camera3D c{};
         c.position = {4.3f, 2.1f, 4.3f};
         c.target = {0, 0.35f, 0};
@@ -439,33 +605,41 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         show.spec = s;
         show.paint = defaultPaint(s.model);
         show.yaw = t * 0.7f;
-        // the turntable gets its own viewport, the same shape as the screen, above the stats
-        float vh = 330 * k, vw = vh * sw / sh, vx = (sw - vw) / 2, vy = 66 * k;
+        float hop = popT < 0.42f ? sinf(popT / 0.42f * PI) * 0.45f : 0;  // a new car drops in with a hop
         float px = GetRenderWidth() / sw, py = GetRenderHeight() / sh;  // high-DPI screens
         rlDrawRenderBatchActive();
         rlViewport((int)(vx * px), (int)((sh - vy - vh) * py), (int)(vw * px), (int)(vh * py));
         BeginMode3D(c);
-        DrawCylinder({0, -0.06f, 0}, 2.6f, 2.6f, 0.05f, 48, {40, 30, 70, 255});
-        DrawCylinderWires({0, -0.01f, 0}, 2.6f, 2.6f, 0.01f, 48, C_PINK);
+        DrawCylinder({0, -0.36f, 0}, 2.86f, 2.9f, 0.06f, 48, M_INK);
+        DrawCylinder({0, -0.3f, 0}, 2.6f, 2.78f, 0.26f, 48, M_SUN);
+        DrawCylinderWires({0, -0.3f, 0}, 2.78f, 2.78f, 0.0f, 48, M_INK);
+        DrawCylinder({0, -0.05f, 0}, 2.45f, 2.45f, 0.02f, 48, M_PAPER);
+        DrawCylinderWires({0, -0.04f, 0}, 2.45f, 2.45f, 0.01f, 48, M_INK);
+        rlPushMatrix();
+        rlTranslatef(0, hop, 0);
         rd.drawShowroomCar(show, c.position);
+        rlPopMatrix();
         EndMode3D();
         rlViewport(0, 0, GetRenderWidth(), GetRenderHeight());
 
         int pi = perfIndex(s);
         float y = 404 * k;
         std::string nm = s.name;
-        float nw = textW(nm, 50 * k), bw = 96 * k;
-        float x0 = cx - (nw + bw + 16 * k) / 2;
-        Rectangle badge = {x0, y + 6 * k, bw, 46 * k};
-        DrawRectangleRounded(badge, 0.25f, 6, classColor(pi));
-        text(std::string(perfClass(pi)) + " " + std::to_string(pi), badge.x + bw / 2, badge.y + 9 * k, 26 * k, C_INK, 1);
-        text(nm, x0 + bw + 16 * k, y, 50 * k, C_YELLOW);
-        y += 62 * k;
+        float nw = textW(nm, 50 * k), bw = 100 * k;
+        float x0 = cx - (nw + bw + 22 * k) / 2;
+        Rectangle badge = scaled({x0, y + 6 * k, bw, 44 * k}, spring(popT, 0.25f));
+        sticker(badge, classColor(pi), k, 0.4f);
+        ink(std::string(perfClass(pi)) + " " + std::to_string(pi), badge.x + badge.width / 2, badge.y + badge.height / 2 - 13 * k, 26 * k, M_INK, 1);
+        outlined(nm, x0 + bw + 22 * k, y + 2 * k + (1 - spring(popT, 0.4f)) * 30 * k, 50 * k, M_SUN);
+
+        Rectangle panel = {cx - 480 * k, 470 * k, 960 * k, 180 * k};
+        sticker(panel, M_PAPER, k, 0.12f);
+        y = panel.y + 12 * k;
         char info[96];
         snprintf(info, sizeof info, "%s   -   %s   -   %d kg   -   %d / %d", s.family, driveName(s.drive), (int)(s.mass * 1000), sel + 1, n);
-        text(info, cx, y, 20 * k, C_CYAN, 1);
-        y += 28 * k;
-        text(s.blurb, cx, y, 22 * k, fadeC(C_WHITE, 0.85f), 1);
+        ink(info, cx, y, 19 * k, M_GRAPE, 1);
+        y += 26 * k;
+        ink(s.blurb, cx, y, 21 * k, M_INK, 1);
         y += 40 * k;
 
         static StatRange top, acc, han, grp, brk, dri;
@@ -477,18 +651,18 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         float colW = 430 * k, lx = cx - colW - 20 * k, rx = cx + 20 * k;
         char kmh[32];
         snprintf(kmh, sizeof kmh, "%d km/h", (int)lroundf(s.top * KMH));
-        statBar("TOP SPEED", kmh, top.of(s.top), lx, y, colW);
-        statBar("ACCEL", "", acc.of(s.accel), lx, y + 26 * k, colW);
-        statBar("HANDLING", "", han.of(s.steer), lx, y + 52 * k, colW);
-        statBar("GRIP", "", grp.of(s.grip), rx, y, colW);
-        statBar("BRAKES", "", brk.of(s.brake), rx, y + 26 * k, colW);
-        statBar("DRIFT", "", dri.of(1 / s.driftGrip), rx, y + 52 * k, colW);
+        statBar("TOP SPEED", kmh, top.of(s.top), lx, y, colW, M_BERRY);
+        statBar("ACCEL", "", acc.of(s.accel), lx, y + 28 * k, colW, M_TANGERINE);
+        statBar("HANDLING", "", han.of(s.steer), lx, y + 56 * k, colW, M_SUN);
+        statBar("GRIP", "", grp.of(s.grip), rx, y, colW, M_MINT);
+        statBar("BRAKES", "", brk.of(s.brake), rx, y + 28 * k, colW, {90, 200, 255, 255});
+        statBar("DRIFT", "", dri.of(1 / s.driftGrip), rx, y + 56 * k, colW, M_GRAPE);
         hints({{"choose", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"browse", "< >", GAMEPAD_BUTTON_RIGHT_TRIGGER_1}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}},
               cx, sh - 26 * k, 20 * k);
-        if (in.confirm || (in.click && in.mouse.y > 390 * k && in.mouse.y < 520 * k)) { p.race.car = sel; p.save(); go(SC_MAIN); sel = 2; }
+        if (in.confirm || (in.click && in.mouse.y > 390 * k && in.mouse.y < 660 * k)) { p.race.car = sel; p.save(); go(SC_MAIN); sel = 2; }
         if (in.back) { go(SC_MAIN); sel = 2; }
     } else if (screen == SC_SETUP) {
-        dim(0.7f);
+        brightBackdrop(t);
         title("RACE SETUP", 36 * k, 64);
         static const char *traffic[] = {"OFF", "ONE-WAY", "TWO-WAY"}, *dens[] = {"LIGHT", "NORMAL", "HEAVY"};
         char ai[48];
@@ -518,11 +692,11 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
                                      "1-2 rookie ... 9-10 legend. Faster lines, later braking, better racecraft, faster cars.",
                                      "Speed past a patrol car and the chase is on.", "Two-way puts oncoming cars in the other lanes. Near misses with them pay double.",
                                      "How many civilian cars are out.", "Which side of the road traffic drives on (Jamaica and Japan keep left).", ""};
-        text(help[std::max(0, std::min(7, sel))], cx, 600 * k, 20 * k, fadeC(C_WHITE, 0.7f), 1);
+        ink(help[std::max(0, std::min(7, sel))], cx, 604 * k, 20 * k, M_INK, 1);
         hints({{"change", "< >", 101}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
         if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 3; }
     } else if (screen == SC_OPTIONS) {
-        dim(0.7f);
+        brightBackdrop(t);
         title("OPTIONS", 40 * k, 64);
         static const char *cams[] = {"CHASE", "FAR", "HOOD"};
         std::vector<Row> rows = {{"Volume", std::to_string(p.volume * 10) + "%"}, {"Camera", cams[p.camera]}, {"Controller rumble", p.rumble ? "ON" : "OFF"}};
@@ -539,20 +713,21 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
             p.save();
         }
         std::string pad = gInput.pad >= 0 ? "Controller: " + gInput.padName : "No controller connected. Plug one in at any time.";
-        text(pad, cx, 520 * k, 22 * k, gInput.pad >= 0 ? C_GREEN : fadeC(C_WHITE, 0.6f), 1);
+        ink(pad, cx, 520 * k, 22 * k, fadeC(M_INK, gInput.pad >= 0 ? 1.f : 0.7f), 1);
         hints({{"change", "< >", 101}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
         if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 4; }
     } else if (screen == SC_HELP) {
-        dim(0.82f);
+        brightBackdrop(t);
+        sticker({cx - 570 * k, 96 * k, 1140 * k, 500 * k}, M_PAPER, k, 0.06f);
         title("HOW TO PLAY", 26 * k, 56);
         float x = cx - 540 * k, y = 104 * k, ls = 31 * k;
-        text("KEYBOARD", x + 470 * k, y, 20 * k, fadeC(C_WHITE, 0.55f), 2);
-        text("CONTROLLER", x + 520 * k, y, 20 * k, fadeC(C_WHITE, 0.55f));
+        ink("KEYBOARD", x + 470 * k, y, 20 * k, fadeC(M_INK, 0.55f), 2);
+        ink("CONTROLLER", x + 520 * k, y, 20 * k, fadeC(M_INK, 0.55f));
         y += 30 * k;
         auto line = [&](const char *act, const char *keys, const char *pad) {
-            text(act, x, y, 22 * k, C_CYAN);
-            text(keys, x + 470 * k, y, 22 * k, C_WHITE, 2);
-            text(pad, x + 520 * k, y, 22 * k, C_WHITE);
+            ink(act, x, y, 22 * k, M_GRAPE);
+            ink(keys, x + 470 * k, y, 22 * k, M_INK, 2);
+            ink(pad, x + 520 * k, y, 22 * k, M_INK);
             y += ls;
         };
         line("Accelerate", "W / UP", "RT");
@@ -566,8 +741,8 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         line("Pause", "ESC / P", "START");
         y += 12 * k;
         auto tip = [&](const char *a, const char *b) {
-            text(a, x, y, 20 * k, C_PINK);
-            text(b, x + 150 * k, y, 20 * k, fadeC(C_WHITE, 0.9f));
+            ink(a, x, y, 20 * k, M_BERRY);
+            ink(b, x + 150 * k, y, 20 * k, M_INK);
             y += 27 * k;
         };
         tip("NITRO", "fills when you drift, draft behind a rival, near-miss traffic or escape the cops");
