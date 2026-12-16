@@ -37,10 +37,13 @@ struct Renderer {
     Texture2D smoke{}, glow{}, blob{}, atlas{};
     int locSun = -1, locSunCol = -1, locAmb = -1, locFog = -1, locCam = -1, locFogRange = -1;
     int locNumL = -1, locLPos = -1, locLCol = -1, locNumS = -1, locSPos = -1, locSDir = -1, locSCol = -1;
+    int locGloss = -1, locWet = -1, locSkyHi = -1, locSkyLo = -1;
     std::map<int, Scenery> scenery;
     int theme = -1;
     Color skyTop{}, skyLow{};
     bool night = false;
+    float wet = 0;  // how wet the road looks on this track (0 dry .. 1 soaked)
+    void setGloss(float k) const;
 
     Camera3D cam{};
     float camYaw = 0, fov = 62;

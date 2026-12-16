@@ -49,6 +49,7 @@ static const char *FS = FS_HEAD
     "uniform vec3 sunDir;\nuniform vec3 sunCol;\nuniform vec3 ambCol;\nuniform vec3 fogCol;\nuniform vec3 camPos;\nuniform vec2 fogRange;\n"
     "uniform int numLights;\nuniform vec3 lightPos[16];\nuniform vec3 lightCol[16];\n"
     "uniform int numSpots;\nuniform vec3 spotPos[6];\nuniform vec3 spotDir[6];\nuniform vec3 spotCol[6];\n"
+    "uniform float gloss;\nuniform float wet;\nuniform vec3 skyHi;\nuniform vec3 skyLo;\n"
     FS_OUT
     "void main() {\n"
     "  vec4 tex = " TEX "(texture0, fragTexCoord) * colDiffuse;\n"
@@ -57,10 +58,28 @@ static const char *FS = FS_HEAD
     "  float d = max(dot(n, -sunDir), 0.0);\n"
     "  float sky = 0.6 + 0.4 * n.y;\n"
     "  vec3 light = ambCol * sky + sunCol * d;\n"
+    // Shine: car paint (gloss, set per draw) or a wet road. A wet road is flat, dark and grey (asphalt, not grass
+    // or kerbs) and wetter in slow patches, so the puddles don't tile.
+    "  vec3 V = normalize(camPos - fragPos);\n"
+    "  vec3 R = reflect(-V, n);\n"
+    "  float wetK = 0.0;\n"
+    "  if (wet > 0.0) {\n"
+    "    float lum = dot(base, vec3(0.299, 0.587, 0.114));\n"
+    "    float sat = max(base.r, max(base.g, base.b)) - min(base.r, min(base.g, base.b));\n"
+    "    float pud = sin(fragPos.x * 0.31 + 2.0 * sin(fragPos.z * 0.23)) * sin(fragPos.z * 0.27 + 2.0 * sin(fragPos.x * 0.19));\n"
+    "    wetK = wet * smoothstep(0.92, 0.99, n.y) * (1.0 - smoothstep(0.08, 0.2, sat)) * (1.0 - smoothstep(0.35, 0.6, lum))\n"
+    "         * (0.45 + 0.55 * smoothstep(-0.2, 0.6, pud));\n"
+    "  }\n"
+    "  float shine = max(gloss, wetK);\n"
+    "  vec3 spec = vec3(0.0);\n"
     "  for (int i = 0; i < 16; i++) {\n"
     "    if (i >= numLights) break;\n"
     "    vec3 L = lightPos[i] - fragPos;\n"
     "    float d2 = dot(L, L);\n"
+    "    if (shine > 0.0 && d2 < 4900.0) {\n"  // a lamp's glint carries further than its light: 70 units
+    "      float s = 0.7 * pow(max(dot(R, L * inversesqrt(d2)), 0.0), 60.0);\n"
+    "      spec += lightCol[i] * s * (1.0 - smoothstep(30.0, 70.0, sqrt(d2)));\n"
+    "    }\n"
     "    if (d2 > 576.0) continue;\n"  // 24 units: the lamp's light has faded to nothing
     "    float dd = sqrt(d2);\n"
     "    float att = (1.0 - smoothstep(12.0, 24.0, dd)) / (1.0 + 0.02 * d2);\n"
@@ -81,6 +100,13 @@ static const char *FS = FS_HEAD
     "  vec3 c = base * light;\n"
     "  float emis = 1.0 - fragColor.a;\n"
     "  c = mix(c, base * 1.3, emis);\n"
+    "  if (shine > 0.0) {\n"
+    "    float fres = pow(1.0 - max(dot(n, V), 0.0), 3.0);\n"
+    "    vec3 env = mix(skyLo, skyHi, clamp(R.y * 1.6, 0.0, 1.0));\n"
+    "    c *= 1.0 - 0.3 * wetK;\n"  // wet asphalt is darker
+    "    spec += sunCol * pow(max(dot(R, -sunDir), 0.0), 60.0) * 1.5;\n"
+    "    c += (env * (0.12 + 0.7 * fres) + spec) * shine * (1.0 - emis);\n"
+    "  }\n"
     "  float f = smoothstep(fogRange.x, fogRange.y, distance(camPos, fragPos)) * (1.0 - 0.35 * emis);\n"
     "  " FRAG " = vec4(mix(c, fogCol, f), tex.a);\n"
     "}\n";
@@ -169,6 +195,11 @@ bool Renderer::load() {
     locSPos = GetShaderLocation(lit, "spotPos");
     locSDir = GetShaderLocation(lit, "spotDir");
     locSCol = GetShaderLocation(lit, "spotCol");
+    locGloss = GetShaderLocation(lit, "gloss");
+    locWet = GetShaderLocation(lit, "wet");
+    locSkyHi = GetShaderLocation(lit, "skyHi");
+    locSkyLo = GetShaderLocation(lit, "skyLo");
+    setGloss(0);
 
     atlas = LoadTexture(assetPath("models/Textures/colormap.png").c_str());
     if (!IsTextureValid(atlas)) return false;
@@ -272,6 +303,15 @@ void Renderer::unload() {
     UnloadShader(lit);
 }
 
+// How wet each track's road looks, to match its conditions line: Harbour Lights is damp, Whiteout has an icy glaze.
+static const float WET[TH_COUNT] = {0.f, 1.f, 0.f, 0.f, 0.35f};
+
+static void skyUniforms(Shader s, int hi, int lo, Color top, Color low) {
+    float a[3] = {top.r / 255.f, top.g / 255.f, top.b / 255.f}, b[3] = {low.r / 255.f, low.g / 255.f, low.b / 255.f};
+    SetShaderValue(s, hi, a, SHADER_UNIFORM_VEC3);
+    SetShaderValue(s, lo, b, SHADER_UNIFORM_VEC3);
+}
+
 void Renderer::setTheme(int id) {
     id = std::max(0, std::min(TH_COUNT - 1, id));
     const Theme &th = THEMES[id];
@@ -287,7 +327,11 @@ void Renderer::setTheme(int id) {
     skyTop = th.skyTop;
     skyLow = th.skyLow;
     night = th.night;
+    wet = WET[id];
+    skyUniforms(lit, locSkyHi, locSkyLo, skyTop, skyLow);
 }
+
+void Renderer::setGloss(float k) const { SetShaderValue(lit, locGloss, &k, SHADER_UNIFORM_FLOAT); }
 
 // ------------------------------------------------------------------ lights
 void Renderer::setLights(const Game *g) {
@@ -382,7 +426,22 @@ Scenery &Renderer::sceneFor(const Game &g) {
             }
         };
         const Theme &th = THEMES[tr.theme];
+        // phase D detail draws from its own generator, so the older scenery keeps its layout
+        std::mt19937 r2(TRACKS[tr.id].seed * 104729u + 7u);
+        auto rnd2 = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r2); };
         switch (tr.theme) {
+            case TH_DUSK: {
+                const Color greens[] = {{70, 140, 74, 255}, {92, 156, 70, 255}, {58, 120, 84, 255}};
+                for (auto &cell : tr.freeCells) {
+                    Vector3 c = {cell.first * TILE, 0, cell.second * TILE};
+                    for (int k = 0, n = (int)rnd2(2, 5.9f); k < n; k++)
+                        sceneBush(mb, {c.x + rnd2(-5.5f, 5.5f), 0, c.z + rnd2(-5.5f, 5.5f)}, rnd2(0.5f, 1.1f), greens[(int)rnd2(0, 2.99f)], r2);
+                    if (rnd2(0, 1) < 0.5f) sceneRock(mb, {c.x + rnd2(-5, 5), 0, c.z + rnd2(-5, 5)}, rnd2(0.5f, 1.3f), {150, 140, 150, 255}, r2);
+                }
+                // low wooded hills on the horizon, lit warm by the setting sun
+                ring(14, 80, 160, [&](Vector3 p) { sceneMountain(mb, p, rnd2(45, 80), rnd2(18, 34), {58, 104, 70, 255}, {86, 128, 76, 255}, r2); });
+                break;
+            }
             case TH_CITY: {
                 const Color walls[] = {{96, 98, 112, 255}, {120, 104, 92, 255}, {84, 92, 118, 255}, {132, 128, 124, 255},
                                        {70, 74, 86, 255},  {110, 86, 96, 255}};
@@ -398,6 +457,13 @@ Scenery &Renderer::sceneFor(const Game &g) {
                     bool front = nx || nz;
                     float w = rnd(9.f, 12.5f), d = rnd(9.f, 12.5f), h = front ? rnd(6.f, 18.f) : rnd(12.f, 32.f);
                     sceneBuilding(mb, base, w, d, h, walls[(int)rnd(0, 5.99f)], {44, 52, 72, 255}, r, th.night);
+                    sceneRoof(mb, {base.x, h + 0.3f, base.z}, w, d, r2);
+                    if (front)  // hydrants and bins along the pavement
+                        for (int k = 0, n = (int)rnd2(1, 3.9f); k < n; k++) {
+                            float along = rnd2(-4.5f, 4.5f);
+                            Vector3 p = nx ? Vector3{base.x + nx * (w / 2 + 0.7f), 0, base.z + along} : Vector3{base.x + along, 0, base.z + nz * (d / 2 + 0.7f)};
+                            sceneStreetProp(mb, p, r2);
+                        }
                     if (front && rnd(0, 1) < 0.65f) {
                         Vector3 c = base;
                         float y = rnd(3.f, std::max(3.5f, h - 1.5f));
@@ -406,11 +472,23 @@ Scenery &Renderer::sceneFor(const Game &g) {
                         else { c.z += nz * (d / 2 + 0.12f); c.y = y; sceneNeon(mb, c, {rnd(1.5f, 3.2f), 0.35f, 0.1f}, 0, nc); }
                     }
                 }
-                ring(18, 60, 140, [&](Vector3 p) { sceneBuilding(mb, p, rnd(14, 26), rnd(14, 26), rnd(30, 70), walls[(int)rnd(0, 5.99f)], {44, 52, 72, 255}, r, th.night); });
+                ring(18, 60, 140, [&](Vector3 p) {
+                    float w = rnd(14, 26), d = rnd(14, 26), h = rnd(30, 70);
+                    sceneBuilding(mb, p, w, d, h, walls[(int)rnd(0, 5.99f)], {44, 52, 72, 255}, r, th.night);
+                    sceneRoof(mb, {p.x, h + 0.3f, p.z}, w, d, r2);  // the masts' red lights dot the skyline
+                });
                 break;
             }
             case TH_TOUGE:
                 ring(16, 70, 150, [&](Vector3 p) { sceneMountain(mb, p, rnd(40, 75), rnd(45, 95), {44, 66, 56, 255}, {70, 84, 92, 255}, r); });
+                for (auto &cell : tr.freeCells) {  // a dark mountain forest with boulders
+                    Vector3 c = {cell.first * TILE, 0, cell.second * TILE};
+                    for (int k = 0, n = (int)rnd2(1, 3.9f); k < n; k++)
+                        scenePine(mb, {c.x + rnd2(-5.5f, 5.5f), 0, c.z + rnd2(-5.5f, 5.5f)}, rnd2(5.f, 9.5f), {34, 70, 56, 255}, {0, 0, 0, 0}, r2);
+                    for (int k = 0, n = (int)rnd2(0, 2.9f); k < n; k++)
+                        sceneRock(mb, {c.x + rnd2(-5.5f, 5.5f), 0, c.z + rnd2(-5.5f, 5.5f)}, rnd2(0.7f, 1.9f), {104, 110, 118, 255}, r2);
+                    if (rnd2(0, 1) < 0.6f) sceneBush(mb, {c.x + rnd2(-5, 5), 0, c.z + rnd2(-5, 5)}, rnd2(0.5f, 0.9f), {44, 86, 60, 255}, r2);
+                }
                 break;
             case TH_DESERT: {
                 for (auto &cell : tr.freeCells) {
@@ -419,6 +497,18 @@ Scenery &Renderer::sceneFor(const Game &g) {
                     for (int k = 0; k < n; k++) sceneCactus(mb, {c.x + rnd(-5.5f, 5.5f), 0, c.z + rnd(-5.5f, 5.5f)}, rnd(2.2f, 4.2f), r);
                     int m = (int)rnd(0, 2.5f);
                     for (int k = 0; k < m; k++) sceneRock(mb, {c.x + rnd(-5.5f, 5.5f), 0, c.z + rnd(-5.5f, 5.5f)}, rnd(0.6f, 1.8f), {196, 132, 92, 255}, r);
+                }
+                for (auto &cell : tr.freeCells)  // dry scrub
+                    for (int k = 0, n = (int)rnd2(0, 3.5f); k < n; k++)
+                        sceneBush(mb, {cell.first * TILE + rnd2(-5.5f, 5.5f), 0, cell.second * TILE + rnd2(-5.5f, 5.5f)}, rnd2(0.35f, 0.7f), {150, 150, 84, 255}, r2);
+                {  // a line of telegraph poles off towards the horizon
+                    float a = rnd2(0, 2 * PI), off = ext + 22;
+                    Vector2 dir = {cosf(a + PI / 2), sinf(a + PI / 2)};
+                    Vector2 c0 = {cxm + cosf(a) * off, czm + sinf(a) * off};
+                    for (int k = -14; k <= 14; k++) {
+                        Vector2 p = c0 + dir * (k * 14.f);
+                        scenePole(mb, {p.x, 0, p.y}, -a, 7.f);
+                    }
                 }
                 ring(14, 60, 150, [&](Vector3 p) {
                     float rad = rnd(20, 45), h = rnd(18, 40);
@@ -434,6 +524,8 @@ Scenery &Renderer::sceneFor(const Game &g) {
                     for (int k = 0; k < n; k++)
                         scenePine(mb, {c.x + rnd(-5.5f, 5.5f), 0, c.z + rnd(-5.5f, 5.5f)}, rnd(4.f, 8.5f), {44, 92, 74, 255}, {244, 248, 255, 255}, r);
                     if (rnd(0, 1) < 0.4f) sceneRock(mb, {c.x + rnd(-5, 5), 0, c.z + rnd(-5, 5)}, rnd(0.6f, 1.4f), {170, 176, 190, 255}, r);
+                    for (int k = 0, n = (int)rnd2(0, 2.9f); k < n; k++)  // drifts and snowy shrubs
+                        sceneBush(mb, {c.x + rnd2(-5.5f, 5.5f), 0, c.z + rnd2(-5.5f, 5.5f)}, rnd2(0.5f, 1.f), {226, 234, 246, 255}, r2);
                 }
                 ring(16, 70, 150, [&](Vector3 p) { sceneMountain(mb, p, rnd(40, 80), rnd(50, 110), {120, 130, 150, 255}, {246, 250, 255, 255}, r); });
                 break;
@@ -531,9 +623,12 @@ void Renderer::drawCar(const Car &c, float t) const {
         Matrix body = MatrixMultiply(MatrixMultiply(MatrixRotateX(c.pitch), MatrixRotateZ(c.roll)), place);
         Material m = procMat;
         m.maps[MATERIAL_MAP_DIFFUSE].color = mulC(c.paint, c.tint);
+        setGloss(0.9f);  // clear-coated paint
         if (cm.paint.vertexCount) DrawMesh(cm.paint, m, body);
         m.maps[MATERIAL_MAP_DIFFUSE].color = c.tint;
+        setGloss(0.35f);  // glass, chrome and trim
         if (cm.detail.vertexCount) DrawMesh(cm.detail, m, body);
+        setGloss(0);
         for (int w = 0; w < 4; w++) {
             bool front = w < 2;
             float x = (w % 2 ? -1.f : 1.f) * g.wheelX, z = front ? g.wheelZf : g.wheelZr;
@@ -558,7 +653,9 @@ void Renderer::drawCar(const Car &c, float t) const {
         int w = -1;
         for (int q = 0; q < cm.wheelCount; q++) if (cm.wheels[q] == k) w = q;
         if (w < 0) {
+            setGloss(0.6f);  // a Kenney car is one mesh for paint, glass and trim: a lighter coat
             DrawMesh(m.meshes[k], mat, body);
+            setGloss(0);
         } else {
             Vector3 wc = cm.wheelC[w];
             Matrix wm = MatrixTranslate(-wc.x, -wc.y, -wc.z);
@@ -580,6 +677,9 @@ void Renderer::drawShowroomCar(const Car &c, Vector3 eye) {
     SetShaderValue(lit, locFogRange, fr, SHADER_UNIFORM_VEC2);
     SetShaderValue(lit, locCam, &eye, SHADER_UNIFORM_VEC3);
     setLights(nullptr);
+    float dry = 0;
+    SetShaderValue(lit, locWet, &dry, SHADER_UNIFORM_FLOAT);
+    skyUniforms(lit, locSkyHi, locSkyLo, {64, 156, 255, 255}, {150, 228, 255, 255});  // the menu's daylight sky
     drawCar(c, 0);
     theme = -1;  // the next race frame puts the track's light back
 }
@@ -660,6 +760,8 @@ void Renderer::draw(const Game &g, bool lowDetail, float dt) {
         sh = world.texture.height;
     }
     if (theme != g.tr.theme) setTheme(g.tr.theme);
+    float wetNow = lowDetail ? 0.f : wet;  // low detail drops the wet-road glints (phones)
+    SetShaderValue(lit, locWet, &wetNow, SHADER_UNIFORM_FLOAT);
     drawSky(sw, sh);
     SetShaderValue(lit, locCam, &cam.position, SHADER_UNIFORM_VEC3);
     setLights(&g);
