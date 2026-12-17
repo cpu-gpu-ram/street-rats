@@ -2,6 +2,8 @@
 #pragma once
 #include "track.hpp"
 
+#include <vector>
+
 struct CarInput {
     float throttle = 0, brake = 0, steer = 0;  // steer: -1 left .. +1 right
     bool handbrake = false, nitro = false;
@@ -26,11 +28,14 @@ struct CarSpec {
     float brake, mass, nitroPow;              // mass in tonnes, nitroPow scales the boost
     int drive, engine;
     const char *family;                       // STREET, JDM, EURO, HYPER
+    int voice = -1;                           // plugin cars: the built-in car whose engine voice they borrow
 };
 
 // Cars you can drive. The first five keep their old numbers so saved settings stay valid.
-constexpr int NUM_CARS = 15;
-extern const CarSpec CARS[NUM_CARS];
+// Plugins (plugins.cpp) add their cars after these.
+constexpr int BUILTIN_CARS = 15;
+extern std::vector<CarSpec> CARS;
+inline int numCars() { return (int)CARS.size(); }
 extern const CarSpec COP_SPEC, TRAFFIC_SPEC;
 
 int perfIndex(const CarSpec &s);        // one number for the whole car, about 100 to 999

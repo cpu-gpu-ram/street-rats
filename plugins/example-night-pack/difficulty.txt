@@ -1,0 +1,14 @@
+[difficulty]
+name = NIGHT SHIFT
+description = A plugin level: busy roads, slow cops, rivals a touch sharper than normal.
+color_r = 140
+color_g = 120
+color_b = 255
+rival_skill = 0.06
+extra_traffic = 3
+traffic_gives_way = 0.3
+police_heat = 0.7
+chase_speed = 26
+bust_time = 3.5
+escape_time = 4
+leaders_wait = 1

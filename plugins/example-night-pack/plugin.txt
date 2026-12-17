@@ -1,0 +1,29 @@
+# Street Rats example plugin. Copy this folder, rename it, and change anything you like.
+# Full guide: docs/MODDING.md
+
+[plugin]
+name = Night Pack
+author = Street Rats
+version = 1.0
+description = An example plugin: one car, one track, one difficulty level and new rival names.
+game_version = 0.3
+
+[car]
+name = NIGHT OWL
+blurb = Quiet coupe tuned for dark roads. Loves a long slide.
+base = HACHI
+model = KITSUNE
+top_speed = 31
+accel = 16
+grip = 9.5
+drift_grip = 1.9
+handling = 2.6
+brakes = 33
+weight = 1.0
+nitro = 1.15
+drive = RWD
+engine = ROTARY
+voice = KITSUNE
+
+[rivals]
+names = MOTH, EMBER, GHOST, LYNX, VOLT, ORBIT

@@ -64,6 +64,22 @@ Commit after each phase. Everything must work on both PC and Android.
 - The Performance Index was fitted to lap times on the narrower road. Check it with `--bench`.
 - The Android build and emulator run have not been repeated since these changes.
 
+## Plugins (2026-12-17)
+
+The owner wanted players to be able to make plugins, with a guide they can hand to their own AI. `docs/MODDING.md` is
+that guide and also covers the loader for developers.
+
+- `src/plugins.cpp`: text files in `plugins/<id>/` add `[car]`, `[track]`, `[difficulty]` and `[rivals]` sections.
+  `CARS`, `TRACKS`, `DIFFS` and `RIVAL_NAMES` are now vectors with the built-in entries first (`BUILTIN_CARS`,
+  `BUILTIN_TRACKS`, `BUILTIN_DIFFS`). Use `numCars()`, `numTracks()`, `numDiffs()`.
+- Plugins load before the settings. Folders: `plugins/` beside the program and `plugins/` in the data folder. Tests and
+  `--bench` only load folders given with `--plugins`. Switched-off plugins are listed in `plugins_off.txt`.
+- **Options → Plugins** lists them, toggles them (applies on the next start) and shows the first error or warning.
+- `--check-plugins` prints the report; exit code 1 if any section was skipped.
+- Test: `--autotest 150 --plugins plugins --car 15 --track 5 --diff 6` (NIGHT OWL on LANTERN LOOP, NIGHT SHIFT): PASS,
+  1st, 1:13.03. A deliberately broken plugin reports every problem and loads the rest.
+- Not checked: the Android build with plugins (the folder is the app's private data folder for now).
+
 ## Difficulty levels (2026-12-17, from a playtest)
 
 A friend found the traffic too much. The owner asked for difficulty levels like Neon Rift's rather than simply less traffic.

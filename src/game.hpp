@@ -31,8 +31,11 @@ struct DiffInfo {
     float evadeTime;   // seconds out of sight before an escape
     bool leadersWait;  // rivals out in front ease off for you
 };
-constexpr int DIFF_COUNT = 5, DIFF_DEFAULT = 1;
-extern const DiffInfo DIFFS[DIFF_COUNT];
+// Plugins (plugins.cpp) add their levels after these five.
+constexpr int BUILTIN_DIFFS = 5, DIFF_DEFAULT = 1;
+extern std::vector<DiffInfo> DIFFS;
+inline int numDiffs() { return (int)DIFFS.size(); }
+extern std::vector<std::string> RIVAL_NAMES;  // at least 5; a plugin can replace them
 
 const char *aiLabel(int ai);  // 1 -> "ROOKIE" .. 10 -> "LEGEND"
 
@@ -93,7 +96,7 @@ struct Game {
     int playerPlace() const { return cars[0].place; }
     void popup(const std::string &s, Color c, float size = 46, float life = 1.6f);
     // rival skill: an easier curve at the low and middle settings; 10 is still flat out
-    const DiffInfo &D() const { return DIFFS[std::max(0, std::min(DIFF_COUNT - 1, set.diff))]; }
+    const DiffInfo &D() const { return DIFFS[std::max(0, std::min(numDiffs() - 1, set.diff))]; }
     float skill() const { return clampf(powf(clampf((set.ai - 1) / 9.f, 0, 1), 1.35f) + D().skillAdd, 0, 1); }
     int trafficSide() const { return set.driveLeft ? -1 : 1; }
 

@@ -20,7 +20,7 @@ const Theme THEMES[TH_COUNT] = {
 };
 
 // name, blurb, conditions, moves, start cell, scenery seed, theme, grip, traffic
-const TrackDef TRACKS[NUM_TRACKS] = {
+std::vector<TrackDef> TRACKS = {
     {"DUSK CIRCUIT", "Forest loop at sundown. A bit of everything.", "DUSK  -  DRY",
      "NNEESSEENNEEESSSSSSWWWNWWSWWNNNN", 0, 2, 7, TH_DUSK, 1.00f, 1},
     {"HARBOUR LIGHTS", "Neon city at night. Long boulevards, busy two-way streets.", "NIGHT  -  DAMP",
@@ -51,7 +51,7 @@ static Vector2 rotY(Vector2 v, float deg) {
 static bool same(Vector2 a, Vector2 b) { return fabsf(a.x - b.x) < 0.01f && fabsf(a.y - b.y) < 0.01f; }
 
 bool Track::buildDef(int trackId) {
-    trackId = std::max(0, std::min(NUM_TRACKS - 1, trackId));
+    trackId = std::max(0, std::min(numTracks() - 1, trackId));
     const TrackDef &d = TRACKS[trackId];
     id = trackId;
     theme = d.theme;
