@@ -99,7 +99,7 @@ void Prefs::load() {
         auto geti = [&](const char *k, int &v) { if (kv.count(k)) v = atoi(kv[k].c_str()); };
         auto getb = [&](const char *k, bool &v) { if (kv.count(k)) v = atoi(kv[k].c_str()) != 0; };
         geti("laps", race.laps); geti("rivals", race.rivals); geti("car", race.car); geti("track", race.track);
-        geti("ai", race.ai); getb("cops", race.cops); geti("traffic", race.traffic); geti("density", race.density);
+        geti("ai", race.ai); geti("diff", race.diff); getb("cops", race.cops); geti("traffic", race.traffic); geti("density", race.density);
         getb("drive_left", race.driveLeft); geti("volume", volume); getb("fullscreen", fullscreen); getb("rumble", rumble);
         geti("camera", camera);
     }
@@ -108,6 +108,7 @@ void Prefs::load() {
     race.car = std::max(0, std::min(NUM_CARS - 1, race.car));
     race.track = std::max(0, std::min(NUM_TRACKS - 1, race.track));
     race.ai = std::max(1, std::min(10, race.ai));
+    race.diff = std::max(0, std::min(DIFF_COUNT - 1, race.diff));
     race.traffic = std::max(0, std::min(2, race.traffic));
     race.density = std::max(0, std::min(2, race.density));
     volume = std::max(0, std::min(10, volume));
@@ -117,7 +118,7 @@ void Prefs::load() {
 void Prefs::save() const {
     if (path.empty()) return;
     std::ofstream f(path);
-    f << "laps=" << race.laps << "\nrivals=" << race.rivals << "\ncar=" << race.car << "\ntrack=" << race.track << "\nai=" << race.ai
+    f << "laps=" << race.laps << "\nrivals=" << race.rivals << "\ncar=" << race.car << "\ntrack=" << race.track << "\nai=" << race.ai << "\ndiff=" << race.diff
       << "\ncops=" << race.cops << "\ntraffic=" << race.traffic << "\ndensity=" << race.density << "\ndrive_left=" << race.driveLeft
       << "\nvolume=" << volume << "\nfullscreen=" << fullscreen << "\nrumble=" << rumble << "\ncamera=" << camera << "\n";
 }
@@ -667,7 +668,9 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         static const char *traffic[] = {"OFF", "ONE-WAY", "TWO-WAY"}, *dens[] = {"LIGHT", "NORMAL", "HEAVY"};
         char ai[48];
         snprintf(ai, sizeof ai, "%d  %s", p.race.ai, aiLabel(p.race.ai));
-        std::vector<Row> rows = {{"Laps", std::to_string(p.race.laps)},
+        const DiffInfo &di = DIFFS[p.race.diff];
+        std::vector<Row> rows = {{"Difficulty", di.name, di.col, (p.race.diff + 1) / (float)DIFF_COUNT},
+                                 {"Laps", std::to_string(p.race.laps)},
                                  {"Rivals", std::to_string(p.race.rivals)},
                                  {"Rival skill", ai, C_WHITE, p.race.ai / 10.f},
                                  {"Cops", p.race.cops ? "ON" : "OFF"},
@@ -678,21 +681,22 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         int h = list(in, sel, rows, cx, 140 * k, 640 * k, delta, 48, 8);
         if (delta) {
             switch (sel) {
-                case 0: p.race.laps = (p.race.laps + delta + 4) % 5 + 1; break;
-                case 1: p.race.rivals = (p.race.rivals + delta + 6) % 6; break;
-                case 2: p.race.ai = std::max(1, std::min(10, p.race.ai + delta)); break;
-                case 3: p.race.cops = !p.race.cops; break;
-                case 4: p.race.traffic = (p.race.traffic + delta + 3) % 3; break;
-                case 5: p.race.density = (p.race.density + delta + 3) % 3; break;
-                case 6: p.race.driveLeft = !p.race.driveLeft; break;
+                case 0: p.race.diff = std::max(0, std::min(DIFF_COUNT - 1, p.race.diff + delta)); break;
+                case 1: p.race.laps = (p.race.laps + delta + 4) % 5 + 1; break;
+                case 2: p.race.rivals = (p.race.rivals + delta + 6) % 6; break;
+                case 3: p.race.ai = std::max(1, std::min(10, p.race.ai + delta)); break;
+                case 4: p.race.cops = !p.race.cops; break;
+                case 5: p.race.traffic = (p.race.traffic + delta + 3) % 3; break;
+                case 6: p.race.density = (p.race.density + delta + 3) % 3; break;
+                case 7: p.race.driveLeft = !p.race.driveLeft; break;
             }
             p.save();
         }
-        static const char *help[] = {"How many laps.", "How many AI racers line up with you (0 to 5).",
+        static const char *help[] = {di.desc, "How many laps.", "How many AI racers line up with you (0 to 5).",
                                      "1-2 rookie ... 9-10 legend. Faster lines, later braking, better racecraft, faster cars.",
                                      "Speed past a patrol car and the chase is on.", "Two-way puts oncoming cars in the other lanes. Near misses with them pay double.",
                                      "How many civilian cars are out.", "Which side of the road traffic drives on (Jamaica and Japan keep left).", ""};
-        ink(help[std::max(0, std::min(7, sel))], cx, 604 * k, 20 * k, M_INK, 1);
+        ink(help[std::max(0, std::min(8, sel))], cx, 604 * k, 20 * k, M_INK, 1);
         hints({{"change", "< >", 101}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
         if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 3; }
     } else if (screen == SC_OPTIONS) {

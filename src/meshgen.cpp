@@ -773,3 +773,71 @@ void sceneNeon(MeshBuf &mb, Vector3 c, Vector3 h, float yaw, Color col) {
     col.a = 0;
     mb.box(c, h, col, yaw);
 }
+
+// ---- phase D detail: small props that make the roadside less bare
+
+// A shrub: three or four lumps of leaves, a little lighter on top, some with flowers.
+void sceneBush(MeshBuf &mb, Vector3 base, float size, Color leaves, std::mt19937 &r) {
+    auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
+    int n = 3 + (int)rnd(0, 1.99f);
+    for (int k = 0; k < n; k++) {
+        float s = size * rnd(0.55f, 1.f), a = rnd(0, 2 * PI), d = size * rnd(0.1f, 0.6f);
+        Color c = mixC(leaves, k % 2 ? BLACK : WHITE, rnd(0.02f, 0.14f));
+        Vector3 p = {base.x + cosf(a) * d, base.y, base.z + sinf(a) * d};
+        mb.cylinder({p.x, p.y + s * 0.3f, p.z}, {0, 1, 0}, s * 0.75f, s * 0.3f, 7, mixC(c, BLACK, 0.12f), c, s);
+        mb.cylinder({p.x, p.y + s * 0.8f, p.z}, {0, 1, 0}, s, s * 0.2f, 7, c, mixC(c, WHITE, 0.12f), s * 0.45f);
+    }
+    if (rnd(0, 1) < 0.4f) {
+        const Color petals[] = {{250, 226, 90, 255}, {246, 132, 170, 255}, {250, 250, 244, 255}};
+        Color pc = petals[(int)rnd(0, 2.99f)];
+        for (int k = 0; k < 5; k++) {
+            float a = rnd(0, 2 * PI), d = size * rnd(0.2f, 0.8f);
+            mb.box({base.x + cosf(a) * d, base.y + size * rnd(0.9f, 1.05f), base.z + sinf(a) * d}, {0.08f, 0.05f, 0.08f}, pc);
+        }
+    }
+}
+
+// Roof clutter for a city block: a wooden water tank on legs, air-conditioning boxes and, on tall blocks, a mast with a
+// red warning light (self-lit, vertex alpha 0) so the skyline has points of light at night.
+void sceneRoof(MeshBuf &mb, Vector3 top, float w, float d, std::mt19937 &r) {
+    auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
+    for (int k = 0, n = (int)rnd(1, 3.9f); k < n; k++)
+        mb.box({top.x + rnd(-w / 3, w / 3), top.y + 0.45f, top.z + rnd(-d / 3, d / 3)}, {0.55f, 0.4f, 0.45f}, {150, 150, 156, 255}, rnd(0, PI));
+    if (rnd(0, 1) < 0.5f) {
+        Vector3 c = {top.x + rnd(-w / 4, w / 4), top.y, top.z + rnd(-d / 4, d / 4)};
+        const Color wood = {120, 84, 60, 255}, legs = {60, 58, 62, 255};
+        for (int k = 0; k < 4; k++) {
+            float a = PI / 4 + k * PI / 2;
+            mb.box({c.x + cosf(a) * 0.8f, c.y + 0.6f, c.z + sinf(a) * 0.8f}, {0.07f, 0.6f, 0.07f}, legs);
+        }
+        mb.cylinder({c.x, c.y + 2.0f, c.z}, {0, 1, 0}, 1.1f, 0.8f, 10, wood, mixC(wood, BLACK, 0.2f));
+        mb.cylinder({c.x, c.y + 3.05f, c.z}, {0, 1, 0}, 1.2f, 0.25f, 10, mixC(wood, BLACK, 0.3f), mixC(wood, BLACK, 0.3f), 0.15f);
+    }
+    if (top.y > 16 && rnd(0, 1) < 0.7f) {
+        float h = rnd(3.f, 6.f);
+        Vector3 c = {top.x + rnd(-w / 5, w / 5), top.y, top.z + rnd(-d / 5, d / 5)};
+        mb.cylinder({c.x, c.y + h / 2, c.z}, {0, 1, 0}, 0.08f, h / 2, 5, {170, 170, 176, 255}, {170, 170, 176, 255});
+        mb.box({c.x, c.y + h + 0.12f, c.z}, {0.16f, 0.16f, 0.16f}, {255, 50, 40, 0});
+    }
+}
+
+// A fire hydrant or a litter bin on the pavement.
+void sceneStreetProp(MeshBuf &mb, Vector3 base, std::mt19937 &r) {
+    auto rnd = [&](float a, float b) { return std::uniform_real_distribution<float>(a, b)(r); };
+    if (rnd(0, 1) < 0.5f) {
+        const Color red = {214, 48, 44, 255};
+        mb.cylinder({base.x, base.y + 0.35f, base.z}, {0, 1, 0}, 0.16f, 0.35f, 7, red, red);
+        mb.cylinder({base.x, base.y + 0.76f, base.z}, {0, 1, 0}, 0.17f, 0.07f, 7, red, red, 0.06f);
+        mb.cylinder({base.x, base.y + 0.45f, base.z}, {1, 0, 0}, 0.06f, 0.25f, 5, {230, 230, 226, 255}, {230, 230, 226, 255});
+    } else {
+        const Color bin = {58, 88, 70, 255};
+        mb.cylinder({base.x, base.y + 0.45f, base.z}, {0, 1, 0}, 0.3f, 0.45f, 8, bin, mixC(bin, BLACK, 0.4f), 0.26f);
+    }
+}
+
+// A wooden telegraph pole with its cross-arm, for the desert highway.
+void scenePole(MeshBuf &mb, Vector3 base, float yaw, float h) {
+    const Color wood = {110, 82, 62, 255};
+    mb.cylinder({base.x, base.y + h / 2, base.z}, {0, 1, 0}, 0.13f, h / 2, 6, wood, wood, 0.1f);
+    mb.box({base.x, base.y + h - 0.5f, base.z}, {1.1f, 0.08f, 0.08f}, mixC(wood, BLACK, 0.15f), yaw);
+}

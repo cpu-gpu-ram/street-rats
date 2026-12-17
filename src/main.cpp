@@ -24,7 +24,7 @@ struct Options {
     std::string shots, gallery, record;
     bool cops = true, windowed = false, keys = false, touch = false, bench = false;
     std::string iconDir;
-    int laps = 0, car = -1, track = -1, ai = -1, rivals = -1, traffic = -1, w = 1280, h = 720;
+    int laps = 0, car = -1, track = -1, ai = -1, diff = -1, rivals = -1, traffic = -1, w = 1280, h = 720;
 };
 
 static Options parseArgs(int argc, char **argv) {
@@ -46,6 +46,7 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--car" && more) o.car = atoi(argv[++i]);
         else if (a == "--track" && more) o.track = atoi(argv[++i]);
         else if (a == "--ai" && more) o.ai = atoi(argv[++i]);
+        else if (a == "--diff" && more) o.diff = atoi(argv[++i]) - 1;
         else if (a == "--rivals" && more) o.rivals = atoi(argv[++i]);
         else if (a == "--traffic" && more) o.traffic = atoi(argv[++i]);
         else if (a == "--windowed") o.windowed = true;
@@ -53,7 +54,7 @@ static Options parseArgs(int argc, char **argv) {
         else {
             printf("street_rats [--windowed] [--size WxH]\n"
                    "  [--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--touch] [--laps N]\n"
-                   "     [--car 0-%d] [--track 0-%d] [--ai 1-10] [--rivals 0-5] [--traffic 0-2]]\n"
+                   "     [--car 0-%d] [--track 0-%d] [--ai 1-10] [--diff 1-5] [--rivals 0-5] [--traffic 0-2]]\n"
                    "  [--gallery DIR] [--bench] [--record OUT.mp4] [--make-icons DIR]\n",
                    NUM_CARS - 1, NUM_TRACKS - 1);
             exit(a == "--help" ? 0 : 1);
@@ -291,6 +292,7 @@ int main(int argc, char **argv) {
         if (opt.track >= 0) prefs.race.track = opt.track % NUM_TRACKS;
         if (opt.car >= 0) prefs.race.car = opt.car % NUM_CARS;
         if (opt.ai > 0) prefs.race.ai = std::max(1, std::min(10, opt.ai));
+        if (opt.diff >= 0) prefs.race.diff = std::max(0, std::min(DIFF_COUNT - 1, opt.diff));
         if (opt.rivals >= 0) prefs.race.rivals = std::min(5, opt.rivals);
         if (opt.traffic >= 0) prefs.race.traffic = std::min(2, opt.traffic);
     }
@@ -382,8 +384,8 @@ int main(int argc, char **argv) {
     }
     bool pauseShot = false;
     if (test)
-        printf("autotest: %.0f s simulated, seed %u, cops %d, laps %d, track %s, car %s, ai %d, rivals %d, traffic %d\n", opt.autotest, opt.seed,
-               game.set.cops, game.set.laps, TRACKS[game.set.track].name, CARS[game.set.car].name, game.set.ai, game.set.rivals, game.set.traffic);
+        printf("autotest: %.0f s simulated, seed %u, cops %d, laps %d, track %s, car %s, ai %d, difficulty %s, rivals %d, traffic %d\n", opt.autotest, opt.seed,
+               game.set.cops, game.set.laps, TRACKS[game.set.track].name, CARS[game.set.car].name, game.set.ai, game.D().name, game.set.rivals, game.set.traffic);
 
     bool quit = false;
     while (!quit && !WindowShouldClose()) {

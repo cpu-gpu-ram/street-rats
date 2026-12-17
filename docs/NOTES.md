@@ -41,7 +41,19 @@ Commit after each phase. Everything must work on both PC and Android.
     a yellow podium in front of turning rays; the phase B rev still plays on each change.
   - Colours: `M_INK`, `M_SUN`, `M_TANGERINE`, `M_BERRY`, `M_MINT`, `M_GRAPE`, `M_PAPER` and the sky pair. The race HUD
     keeps the night neon look on purpose.
-- [ ] **D.** Visuals: paint reflections, wet-road lamp reflections, more scenery detail.
+- [x] **D.** Visuals: paint reflections, wet-road lamp reflections, more scenery detail. (code written in a cloud run on
+  top of phase C; needs a person to look at it, and to measure speed on a phone)
+  - All in the one lit shader (`render.cpp`). New uniforms: `gloss` (set per draw by `Renderer::setGloss`), `wet`,
+    `skyHi`/`skyLo`. Anything with gloss or wetness gets a sky reflection (stronger at grazing angles), a sun highlight
+    and a glint from every lamp and cop light in the list (glints reach 70 units, the light itself still 24).
+  - Gloss: built cars 0.9 on the paint and 0.35 on the trim, Kenney cars 0.6 (one mesh for paint and glass), wheels 0.
+  - Wet road: only flat, dark, grey surfaces (asphalt, not grass or kerbs), in slow puddle patches. `WET[]` matches each
+    track's conditions line: Harbour Lights (DAMP) 1.0, Whiteout 0.35 (icy glaze), the dry tracks 0. Low detail turns it off.
+  - Scenery (`meshgen.cpp`: `sceneBush`, `sceneRoof`, `sceneStreetProp`, `scenePole`), drawn from a second random
+    generator so the older scenery keeps its layout: bushes, flowers, rocks and far hills on Dusk Circuit; roof tanks,
+    AC boxes and masts with red lights, hydrants and bins in Harbour Lights; pines, boulders and shrubs on Midnight
+    Pass; scrub and a line of telegraph poles on Sunset Mesa; snowy shrubs on Whiteout. All of it is in the one static
+    scenery mesh per track, so no draw calls were added.
 - [ ] **E.** More tracks and more cars.
 - [ ] **F.** Full tests with sanitizers, APK, docs, and the 0.3.0 release.
 
@@ -51,6 +63,21 @@ Commit after each phase. Everything must work on both PC and Android.
 - The bug report has no 0.3 section yet.
 - The Performance Index was fitted to lap times on the narrower road. Check it with `--bench`.
 - The Android build and emulator run have not been repeated since these changes.
+
+## Difficulty levels (2026-12-17, from a playtest)
+
+A friend found the traffic too much. The owner asked for difficulty levels like Neon Rift's rather than simply less traffic.
+
+- `DIFFS` in `src/game.cpp`, `DiffInfo` in `src/game.hpp`. `RaceSettings::diff` (0..4, default 1) is saved as `diff=` in the
+  prefs and shown as the first row of Race setup. `--diff 1-5` sets it for the autotest.
+- Each level adds to rival skill (`Game::skill()` and the rival car pick), adds or removes traffic cars, and sets police
+  heat rate, the speed that starts a chase, bust time and escape time. NO MERCY turns off the leaders' wait-for-you.
+- `Car::yieldPlayer` (SUNDAY DRIVE only): traffic pulls towards the kerb and slows when the player closes in from behind,
+  and moves over early for the player coming the other way (`trafficDrive` in `car.cpp`).
+- Not yet: a score multiplier per level, and showing the level on the results screen and with the records.
+- Test results (cloud, Xvfb + software GL): `--autotest 150 --diff 1` PASS, 1st; `--autotest 150 --diff 2` PASS, 1st,
+  1:23.99 (the same as before the change); `--diff 5` on Whiteout: see the PR.
+- Needs a person to try: does SUNDAY DRIVE feel calm enough, and is NO MERCY fair?
 
 ## Phase A test results (2026-12-15, desktop)
 
