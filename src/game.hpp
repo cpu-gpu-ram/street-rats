@@ -14,7 +14,25 @@ struct RaceSettings {
     bool cops = true;
     int traffic = TR_TWOWAY, density = 1;  // density 0 light, 1 normal, 2 heavy
     bool driveLeft = true;                  // traffic keeps left (Jamaica, Japan, UK) or right
+    int diff = 1;        // difficulty level 0..4, see DIFFS
 };
+
+// Difficulty levels, laid out like Neon Rift's five: the bottom one is a calm drive, the top one is no
+// mercy. Each level bends rival skill, traffic and the police on top of the race setup.
+struct DiffInfo {
+    const char *name, *desc;
+    Color col;
+    float skillAdd;    // added to the rival skill curve (0..1 before clamping)
+    int trafficAdd;    // extra (or fewer) civilian cars
+    float yield;       // 0..1: how hard traffic gets out of the player's way
+    float heatMul;     // how fast police heat builds
+    float spotSpeed;   // a patrol car starts a chase above this speed
+    float bustTime;    // seconds boxed in and stopped before a bust
+    float evadeTime;   // seconds out of sight before an escape
+    bool leadersWait;  // rivals out in front ease off for you
+};
+constexpr int DIFF_COUNT = 5, DIFF_DEFAULT = 1;
+extern const DiffInfo DIFFS[DIFF_COUNT];
 
 const char *aiLabel(int ai);  // 1 -> "ROOKIE" .. 10 -> "LEGEND"
 
@@ -75,7 +93,8 @@ struct Game {
     int playerPlace() const { return cars[0].place; }
     void popup(const std::string &s, Color c, float size = 46, float life = 1.6f);
     // rival skill: an easier curve at the low and middle settings; 10 is still flat out
-    float skill() const { return powf(clampf((set.ai - 1) / 9.f, 0, 1), 1.35f); }
+    const DiffInfo &D() const { return DIFFS[std::max(0, std::min(DIFF_COUNT - 1, set.diff))]; }
+    float skill() const { return clampf(powf(clampf((set.ai - 1) / 9.f, 0, 1), 1.35f) + D().skillAdd, 0, 1); }
     int trafficSide() const { return set.driveLeft ? -1 : 1; }
 
   private:

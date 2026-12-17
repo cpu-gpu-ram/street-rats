@@ -428,6 +428,21 @@ CarInput trafficDrive(Car &c, const Track &tr, const std::vector<Car> &cars, flo
         }
         if (o.role != R_TRAFFIC && gap < 9 && fabsf(o.lat - c.lat) < 1.6f) hoot = 1;
     }
+    // easy difficulty: give the player room. Pull towards the kerb and ease off when the player is
+    // close behind, and move over early for a player coming the other way.
+    if (c.yieldPlayer > 0)
+        for (auto &o : cars) {
+            if (o.role != R_PLAYER) continue;
+            float ds = tr.deltaS(c.s, o.s) * dir;  // + the player is ahead of us
+            float side = fabsf(c.aiLane) > 0.3f ? signf(c.aiLane) : 1.f;
+            if (ds < 0 && ds > -28 && fabsf(o.lat - c.lat) < 2.6f) {  // closing in from behind
+                lane = c.aiLane + side * 1.8f * c.yieldPlayer;
+                vT = std::min(vT, c.cruise * (1 - 0.35f * c.yieldPlayer));
+                hoot = 0;
+            } else if (ds > 0 && ds < 40 && o.trackSpeed(tr) * dir < -2.f && fabsf(o.lat - c.lat) < 3.f) {  // coming at us
+                lane = c.aiLane + side * 2.0f * c.yieldPlayer;
+            }
+        }
     c.wantHorn = hoot > 0;
     lane = clampf(lane, -(WALL - 1.0f), WALL - 1.0f);
 

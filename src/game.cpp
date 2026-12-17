@@ -14,6 +14,19 @@ const char *aiLabel(int ai) {
     return l[std::max(1, std::min(10, ai)) - 1];
 }
 
+const DiffInfo DIFFS[DIFF_COUNT] = {
+    {"SUNDAY DRIVE", "Light traffic that pulls over for you, calmer rivals, slow and forgiving cops.", {120, 220, 120, 255},
+     -0.25f, -2, 1.0f, 0.6f, 30.f, 4.5f, 3.0f, true},
+    {"STREET LEGAL", "The intended race. Traffic minds its own business.", {90, 200, 255, 255},
+     0.f, 0, 0.f, 1.0f, 24.f, 3.0f, 4.5f, true},
+    {"RUSH HOUR", "More traffic, sharper rivals, quicker cops.", {250, 210, 60, 255},
+     0.12f, 2, 0.f, 1.25f, 22.f, 2.5f, 5.0f, true},
+    {"REDLINE", "Heavy traffic, rivals flat out, cops that bust you fast.", {255, 140, 40, 255},
+     0.25f, 4, 0.f, 1.5f, 20.f, 2.0f, 5.5f, true},
+    {"NO MERCY", "REDLINE, and the leaders never wait for you. Cops pounce in a blink.", {255, 70, 140, 255},
+     0.32f, 5, 0.f, 1.8f, 18.f, 1.4f, 6.5f, false},
+};
+
 static const char *RIVAL_NAMES[] = {"VIPER", "NOX", "BLITZ", "RAZOR", "KAI", "JINX"};
 static const Color RIVAL_PAINTS[] = {{230, 40, 60, 255},  {40, 120, 240, 255}, {250, 200, 40, 255}, {40, 200, 120, 255},
                                      {250, 120, 30, 255}, {170, 70, 230, 255}, {240, 240, 240, 255}, {40, 44, 54, 255},
@@ -56,7 +69,7 @@ Car Game::makeCar(int role, const CarSpec &spec, Color paint, const std::string 
 // top settings one of them turns up in something a class above (now and then a hypercar).
 std::vector<int> Game::pickRivals(int n) {
     int ppi = perfIndex(CARS[set.car]);
-    float target = ppi + (set.ai - 5) * 12.f;
+    float target = ppi + (set.ai - 5) * 12.f + D().skillAdd * 60.f;
     std::vector<int> pool;
     for (int i = 0; i < NUM_CARS; i++)
         if (i != set.car && CARS[i].model != M_BIKE) pool.push_back(i);
@@ -135,7 +148,7 @@ void Game::newRace() {
     }
     if (set.traffic != TR_OFF) {
         static const int base[3] = {3, 6, 10}, trackAdj[3] = {-1, 0, 3};
-        int n = std::max(2, base[std::max(0, std::min(2, set.density))] + trackAdj[std::max(0, std::min(2, TRACKS[tr.id].traffic))]);
+        int n = std::max(2, base[std::max(0, std::min(2, set.density))] + trackAdj[std::max(0, std::min(2, TRACKS[tr.id].traffic))] + D().trafficAdd);
         for (int i = 0; i < n; i++) {
             float s = tr.length * (0.10f + 0.80f * (i + 0.5f) / n);
             bool oncoming = set.traffic == TR_TWOWAY && i % 2 == 1;
@@ -202,6 +215,7 @@ void Game::spawnTraffic(float s, bool oncoming) {
     }
     Car c = makeCar(R_TRAFFIC, sp, paint, "TRAFFIC");
     c.patrol = true;
+    c.yieldPlayer = D().yield;
     c.aiSkill = 0.5f;
     c.lap = 0;
     placeTraffic(c, s, oncoming);
@@ -362,7 +376,7 @@ void Game::racecraft(float dt) {
         if (c.role != R_RIVAL || menuDemo) continue;
         float gap = c.raceDist(L) - pl.raceDist(L);  // + the rival is ahead
         float want = 1;
-        if (gap > 25) want = 1 - std::min(0.12f, (gap - 25) / 400.f) * (1.1f - sk);  // leaders wait for you
+        if (gap > 25 && D().leadersWait) want = 1 - std::min(0.12f, (gap - 25) / 400.f) * (1.1f - sk);  // leaders wait for you
         else if (gap < -60) want = 1 + std::min(0.04f, (-gap - 60) / 800.f) * (0.2f + sk);
         if (pl.finished || c.finished) want = 1;
         c.catchup = approach(c.catchup, want, 0.5f, dt);
@@ -434,7 +448,7 @@ void Game::police(float dt) {
     if (!pursuit) {
         for (auto &c : cars) {
             if (c.role != R_COP) continue;
-            if (dist(c.p, pl.p) < 20 && fabsf(tr.deltaS(c.s, pl.s)) < 28 && spd > 24) {
+            if (dist(c.p, pl.p) < 20 && fabsf(tr.deltaS(c.s, pl.s)) < 28 && spd > D().spotSpeed) {
                 pursuit = true; ev.pursuitE = true;
                 heat = std::max(heat, 1.f);
                 popup("PURSUIT!", C_RED, 70, 1.8f);
@@ -446,7 +460,7 @@ void Game::police(float dt) {
     }
 
     pursuitT += dt;
-    heat = std::min(5.f, heat + dt / 25.f);
+    heat = std::min(5.f, heat + dt * D().heatMul / 25.f);
     maxHeat = std::max(maxHeat, heat);
 
     // reinforcements arrive from behind
@@ -468,7 +482,7 @@ void Game::police(float dt) {
         nearest = std::min(nearest, d);
         if (d < 45 && fabsf(tr.deltaS(c.s, pl.s)) < 50) seen = true;
     }
-    if (nearest < 5.f && spd < 5.f) bust = std::min(1.f, bust + dt / 3.0f);
+    if (nearest < 5.f && spd < 5.f) bust = std::min(1.f, bust + dt / D().bustTime);
     else bust = std::max(0.f, bust - dt / 1.2f);
     if (bust >= 1.f) {
         phase = P_BUSTED; phaseT = 0; ev.bustedE = true;
@@ -477,7 +491,7 @@ void Game::police(float dt) {
     }
 
     // evade: out of sight long enough
-    if (!seen) evade = std::min(1.f, evade + dt / 4.5f);
+    if (!seen) evade = std::min(1.f, evade + dt / D().evadeTime);
     else evade = std::max(0.f, evade - dt * 0.8f);
     if (evade >= 1.f) {
         long long bonus = 2000LL * (long long)ceilf(heat);

@@ -64,6 +64,21 @@ Commit after each phase. Everything must work on both PC and Android.
 - The Performance Index was fitted to lap times on the narrower road. Check it with `--bench`.
 - The Android build and emulator run have not been repeated since these changes.
 
+## Difficulty levels (2026-12-17, from a playtest)
+
+A friend found the traffic too much. The owner asked for difficulty levels like Neon Rift's rather than simply less traffic.
+
+- `DIFFS` in `src/game.cpp`, `DiffInfo` in `src/game.hpp`. `RaceSettings::diff` (0..4, default 1) is saved as `diff=` in the
+  prefs and shown as the first row of Race setup. `--diff 1-5` sets it for the autotest.
+- Each level adds to rival skill (`Game::skill()` and the rival car pick), adds or removes traffic cars, and sets police
+  heat rate, the speed that starts a chase, bust time and escape time. NO MERCY turns off the leaders' wait-for-you.
+- `Car::yieldPlayer` (SUNDAY DRIVE only): traffic pulls towards the kerb and slows when the player closes in from behind,
+  and moves over early for the player coming the other way (`trafficDrive` in `car.cpp`).
+- Not yet: a score multiplier per level, and showing the level on the results screen and with the records.
+- Test results (cloud, Xvfb + software GL): `--autotest 150 --diff 1` PASS, 1st; `--autotest 150 --diff 2` PASS, 1st,
+  1:23.99 (the same as before the change); `--diff 5` on Whiteout: see the PR.
+- Needs a person to try: does SUNDAY DRIVE feel calm enough, and is NO MERCY fair?
+
 ## Phase A test results (2026-12-15, desktop)
 
 | Run | Result |

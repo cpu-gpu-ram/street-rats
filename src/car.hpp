@@ -91,6 +91,7 @@ struct Car {
     int dir = 1;           // traffic: +1 with the race, -1 oncoming
     float hornT = 9;       // traffic: time since it last sounded its horn
     bool wantHorn = false; // traffic: something is in its way
+    float yieldPlayer = 0; // traffic: 0..1, pulls over and slows when the player closes in (easy difficulty)
     bool brakeLight = false;
     bool aiDrifter = false;  // throws the car into tight bends with the handbrake
     bool autoDrift = false;  // player: holding a really hard turn at speed throws the car into a drift
