@@ -1,5 +1,7 @@
 #include "ui.hpp"
 
+#include "plugins.hpp"
+
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -64,7 +66,7 @@ void Records::load() {
     if (kv.count("races")) races = atoi(kv["races"].c_str());
     if (kv.count("wins")) wins = atoi(kv["wins"].c_str());
     if (kv.count("score")) bestScore = atoll(kv["score"].c_str());
-    for (int i = 0; i < NUM_TRACKS; i++) {
+    for (int i = 0; i < numTracks(); i++) {
         auto it = kv.find("lap." + std::to_string(i));
         if (it == kv.end()) continue;
         std::istringstream f(it->second);
@@ -77,7 +79,7 @@ void Records::save() const {
     if (path.empty()) return;
     std::ofstream f(path);
     f << "races=" << races << "\nwins=" << wins << "\nscore=" << bestScore << "\n";
-    for (int i = 0; i < NUM_TRACKS; i++)
+    for (int i = 0; i < numTracks(); i++)
         if (bestLap[i] > 0) f << "lap." << i << "=" << bestLap[i] << " " << bestLapCar[i] << "\n";
 }
 
@@ -105,10 +107,10 @@ void Prefs::load() {
     }
     race.laps = std::max(1, std::min(5, race.laps));
     race.rivals = std::max(0, std::min(5, race.rivals));
-    race.car = std::max(0, std::min(NUM_CARS - 1, race.car));
-    race.track = std::max(0, std::min(NUM_TRACKS - 1, race.track));
+    race.car = std::max(0, std::min(numCars() - 1, race.car));
+    race.track = std::max(0, std::min(numTracks() - 1, race.track));
     race.ai = std::max(1, std::min(10, race.ai));
-    race.diff = std::max(0, std::min(DIFF_COUNT - 1, race.diff));
+    race.diff = std::max(0, std::min(numDiffs() - 1, race.diff));
     race.traffic = std::max(0, std::min(2, race.traffic));
     race.density = std::max(0, std::min(2, race.density));
     volume = std::max(0, std::min(10, volume));
@@ -471,8 +473,8 @@ struct StatRange { float lo = 1e9f, hi = -1e9f; void add(float v) { lo = std::mi
 
 // a small preview of every track, built once
 static Track &previewTrack(int id) {
-    static Track t[NUM_TRACKS];
-    static bool built[NUM_TRACKS] = {};
+    static Track t[MAX_TRACKS];
+    static bool built[MAX_TRACKS] = {};
     if (!built[id]) { t[id].buildDef(id); built[id] = true; }
     return t[id];
 }
@@ -519,7 +521,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
               cx, sh - 30 * k, 22 * k);
         if (in.back && desktop) act = MA_QUIT;
     } else if (screen == SC_TRACK) {
-        int n = NUM_TRACKS;
+        int n = numTracks();
         if (in.left || in.prevTab || in.up) sel = (sel + n - 1) % n;
         if (in.right || in.nextTab || in.down) sel = (sel + 1) % n;
         bool choose = in.confirm;
@@ -583,7 +585,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         rlDrawRenderBatchActive();
         rlClearScreenBuffers();
         brightBackdrop(t);
-        int n = NUM_CARS;
+        int n = numCars();
         if (in.left || in.prevTab) sel = (sel + n - 1) % n;
         if (in.right || in.nextTab) sel = (sel + 1) % n;
         if (arrowButton({cx - 520 * k, 250 * k}, 38 * k, -1, t, in, k)) sel = (sel + n - 1) % n;
@@ -669,7 +671,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         char ai[48];
         snprintf(ai, sizeof ai, "%d  %s", p.race.ai, aiLabel(p.race.ai));
         const DiffInfo &di = DIFFS[p.race.diff];
-        std::vector<Row> rows = {{"Difficulty", di.name, di.col, (p.race.diff + 1) / (float)DIFF_COUNT},
+        std::vector<Row> rows = {{"Difficulty", di.name, di.col, (p.race.diff + 1) / (float)numDiffs()},
                                  {"Laps", std::to_string(p.race.laps)},
                                  {"Rivals", std::to_string(p.race.rivals)},
                                  {"Rival skill", ai, C_WHITE, p.race.ai / 10.f},
@@ -681,7 +683,7 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         int h = list(in, sel, rows, cx, 140 * k, 640 * k, delta, 48, 8);
         if (delta) {
             switch (sel) {
-                case 0: p.race.diff = std::max(0, std::min(DIFF_COUNT - 1, p.race.diff + delta)); break;
+                case 0: p.race.diff = std::max(0, std::min(numDiffs() - 1, p.race.diff + delta)); break;
                 case 1: p.race.laps = (p.race.laps + delta + 4) % 5 + 1; break;
                 case 2: p.race.rivals = (p.race.rivals + delta + 6) % 6; break;
                 case 3: p.race.ai = std::max(1, std::min(10, p.race.ai + delta)); break;
@@ -705,6 +707,8 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         static const char *cams[] = {"CHASE", "FAR", "HOOD"};
         std::vector<Row> rows = {{"Volume", std::to_string(p.volume * 10) + "%"}, {"Camera", cams[p.camera]}, {"Controller rumble", p.rumble ? "ON" : "OFF"}};
         if (desktop) rows.push_back({"Fullscreen", p.fullscreen ? "ON" : "OFF"});
+        const int plugRow = (int)rows.size();
+        rows.push_back({"Plugins", std::to_string(plugins().size()) + " found"});
         rows.push_back({"BACK"});
         int h = list(in, sel, rows, cx, 160 * k, 600 * k, delta, 52, 10);
         if (delta) {
@@ -719,7 +723,49 @@ MenuAct Menu::main(MenuInput &in, Prefs &p, const Records &r, Renderer &rd, bool
         std::string pad = gInput.pad >= 0 ? "Controller: " + gInput.padName : "No controller connected. Plug one in at any time.";
         ink(pad, cx, 520 * k, 22 * k, fadeC(M_INK, gInput.pad >= 0 ? 1.f : 0.7f), 1);
         hints({{"change", "< >", 101}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
+        if (h == plugRow) { go(SC_PLUGINS); return act; }
         if (h == (int)rows.size() - 1 || in.back) { p.save(); go(SC_MAIN); sel = 4; }
+    } else if (screen == SC_PLUGINS) {
+        // every plugin folder that was found: switch one on or off (it applies on the next start),
+        // and see what it added or why parts of it were skipped
+        brightBackdrop(t);
+        title("PLUGINS", 40 * k, 64);
+        auto &pl = plugins();
+        std::vector<Row> rows;
+        for (auto &pi : pl) {
+            std::string v = !pi.loaded ? "BROKEN" : pi.enabled ? "ON" : "OFF";
+            if (pi.loaded && !pi.errors.empty()) v += "  (" + std::to_string(pi.errors.size()) + " skipped)";
+            rows.push_back({pi.name.substr(0, 24) + "  v" + pi.version, v, pi.errors.empty() ? C_WHITE : C_PINK});
+        }
+        rows.push_back({"BACK"});
+        int show = std::min((int)rows.size(), 7);  // the list scrolls around the selection
+        int first = std::max(0, std::min(sel - show / 2, (int)rows.size() - show));
+        std::vector<Row> vis(rows.begin() + first, rows.begin() + first + show);
+        int vsel = sel - first, vdelta = 0;
+        int h = list(in, vsel, vis, cx, 130 * k, 820 * k, vdelta, 48, 8);
+        sel = std::max(0, std::min((int)rows.size() - 1, vsel + first));
+        if (h >= 0) h += first;
+        bool onPlugin = sel < (int)pl.size();
+        if (onPlugin && (vdelta || (h == sel && h < (int)pl.size()))) {
+            PluginInfo &pi = pl[sel];
+            if (pi.loaded) setPluginEnabled(pi.id, !pi.enabled);
+        }
+        std::string info, info2;
+        if (onPlugin) {
+            const PluginInfo &pi = pl[sel];
+            info = "by " + pi.author + ".  " + std::to_string(pi.cars) + " cars, " + std::to_string(pi.tracks) + " tracks, " +
+                   std::to_string(pi.diffs) + " difficulty levels" + (pi.rivals ? ", rival names" : "") + ".  " + pi.description;
+            info2 = !pi.errors.empty() ? pi.errors[0] : !pi.warnings.empty() ? pi.warnings[0] : "Switching a plugin on or off takes effect the next time you start the game.";
+        } else {
+            info = pl.empty() ? "No plugins yet. Put plugin folders in:" : "Plugin folders:";
+            for (auto &d : pluginDirs()) info2 += (info2.empty() ? "" : "   ") + d;
+        }
+        if (info.size() > 110) info = info.substr(0, 107) + "...";
+        if (info2.size() > 120) info2 = info2.substr(0, 117) + "...";
+        ink(info, cx, 560 * k, 20 * k, M_INK, 1);
+        ink(info2, cx, 592 * k, 18 * k, fadeC(M_INK, 0.7f), 1);
+        hints({{"on / off", "ENTER", GAMEPAD_BUTTON_RIGHT_FACE_DOWN}, {"back", "ESC", GAMEPAD_BUTTON_RIGHT_FACE_RIGHT}}, cx, sh - 34 * k, 22 * k);
+        if ((h == (int)rows.size() - 1) || in.back) { go(SC_OPTIONS); sel = 0; }
     } else if (screen == SC_HELP) {
         brightBackdrop(t);
         sticker({cx - 570 * k, 96 * k, 1140 * k, 500 * k}, M_PAPER, k, 0.06f);

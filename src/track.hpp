@@ -1,6 +1,7 @@
 // The circuits: loops of Kenney track tiles on a grid, plus a sampled centre line that physics,
 // AI, lap counting and the minimap all use, a racing line for the AI, and each track's look.
 #pragma once
+#include <vector>
 #include "common.hpp"
 
 enum TileType { T_STRAIGHT, T_CORNER, T_FINISH };
@@ -30,8 +31,10 @@ struct TrackDef {
     float grip;         // 1 = dry tarmac
     int traffic;        // how busy it is: 0 quiet, 1 normal, 2 busy
 };
-constexpr int NUM_TRACKS = 5;
-extern const TrackDef TRACKS[NUM_TRACKS];
+// Plugins (plugins.cpp) add their tracks after these, up to MAX_TRACKS in all.
+constexpr int BUILTIN_TRACKS = 5, MAX_TRACKS = 64;
+extern std::vector<TrackDef> TRACKS;
+inline int numTracks() { return (int)TRACKS.size(); }
 
 struct TrackPos {
     int i = 0;        // centre-line segment index

@@ -3,7 +3,7 @@
 #include "meshgen.hpp"
 
 // name, blurb, model, accel, top speed, grip, drift grip, steering, brakes, mass (t), nitro, drive, engine, family
-const CarSpec CARS[NUM_CARS] = {
+std::vector<CarSpec> CARS = {
     {"RAT ROD", "All-rounder. Easy to drift.", M_RED, 15.f, 30.f, 9.f, 2.3f, 2.35f, 32.f, 1.6f, 1.0f, RWD, E_V8, "STREET"},
     {"BANDIT", "Quick off the line, lower top speed.", M_GREEN, 18.f, 28.5f, 9.f, 2.4f, 2.4f, 32.f, 1.5f, 1.0f, RWD, E_V8, "STREET"},
     {"HORNET", "Highest top speed of the trucks. Loose rear end.", M_YELLOW, 14.f, 32.f, 8.f, 1.9f, 2.25f, 31.f, 1.6f, 1.0f, RWD, E_V8, "STREET"},

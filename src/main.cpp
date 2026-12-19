@@ -12,6 +12,7 @@
 #include "audio.hpp"
 #include "demo.hpp"
 #include "platform.hpp"
+#include "plugins.hpp"
 #include "touch.hpp"
 #include "ui.hpp"
 
@@ -22,7 +23,8 @@ struct Options {
     float autotest = 0;
     unsigned seed = 1;
     std::string shots, gallery, record;
-    bool cops = true, windowed = false, keys = false, touch = false, bench = false;
+    bool cops = true, windowed = false, keys = false, touch = false, bench = false, checkPlugins = false;
+    std::vector<std::string> pluginDirs;
     std::string iconDir;
     int laps = 0, car = -1, track = -1, ai = -1, diff = -1, rivals = -1, traffic = -1, w = 1280, h = 720;
 };
@@ -49,14 +51,17 @@ static Options parseArgs(int argc, char **argv) {
         else if (a == "--diff" && more) o.diff = atoi(argv[++i]) - 1;
         else if (a == "--rivals" && more) o.rivals = atoi(argv[++i]);
         else if (a == "--traffic" && more) o.traffic = atoi(argv[++i]);
+        else if (a == "--plugins" && more) { std::string d = argv[++i]; if (!d.empty() && d.back() != '/') d += '/'; o.pluginDirs.push_back(d); }
+        else if (a == "--check-plugins") o.checkPlugins = true;
         else if (a == "--windowed") o.windowed = true;
         else if (a == "--size" && more) sscanf(argv[++i], "%dx%d", &o.w, &o.h);
         else {
             printf("street_rats [--windowed] [--size WxH]\n"
                    "  [--autotest SECONDS [--seed N] [--shots DIR] [--no-cops] [--keys] [--touch] [--laps N]\n"
                    "     [--car 0-%d] [--track 0-%d] [--ai 1-10] [--diff 1-5] [--rivals 0-5] [--traffic 0-2]]\n"
-                   "  [--gallery DIR] [--bench] [--record OUT.mp4] [--make-icons DIR]\n",
-                   NUM_CARS - 1, NUM_TRACKS - 1);
+                   "  [--gallery DIR] [--bench] [--record OUT.mp4] [--make-icons DIR]\n"
+                   "  [--plugins DIR] (more than once is fine)  [--check-plugins]\n",
+                   numCars() - 1, numTracks() - 1);
             exit(a == "--help" ? 0 : 1);
         }
     }
@@ -120,7 +125,7 @@ static void gallery(Renderer &rd, const std::string &dir) {
         printf("gallery: %s/%s\n", dir.c_str(), v.file);
     }
     // tracks: the chase camera in a demo race, and a high view over the scenery
-    for (int t = 0; t < NUM_TRACKS; t++) {
+    for (int t = 0; t < numTracks(); t++) {
         Game g;
         g.menuDemo = true;
         g.set.track = t;
@@ -164,11 +169,11 @@ static void gallery(Renderer &rd, const std::string &dir) {
 // ------------------------------------------------------------------ bench: every car, every track, a bot alone
 static void bench() {
     printf("%-10s %4s %-3s", "car", "PI", "cls");
-    for (int t = 0; t < NUM_TRACKS; t++) printf(" %10.10s", TRACKS[t].name);
+    for (int t = 0; t < numTracks(); t++) printf(" %10.10s", TRACKS[t].name);
     printf("\n");
-    for (int ci = 0; ci < NUM_CARS; ci++) {
+    for (int ci = 0; ci < numCars(); ci++) {
         printf("%-10s %4d %-3s", CARS[ci].name, perfIndex(CARS[ci]), perfClass(perfIndex(CARS[ci])));
-        for (int t = 0; t < NUM_TRACKS; t++) {
+        for (int t = 0; t < numTracks(); t++) {
             Game g;
             g.set.track = t; g.set.car = ci; g.set.rivals = 0; g.set.cops = false; g.set.traffic = TR_OFF; g.set.laps = 3;
             g.newRace();
@@ -199,9 +204,22 @@ int main(int argc, char **argv) {
     const bool android = isAndroid();
     const bool touchUI = android || opt.touch;
 
+    std::string dd = android ? "" : platformDataDir();
+    // Plugins load before the settings, so a saved plugin car or track is still valid. The autotest and
+    // the bench only see plugin folders named with --plugins, so their results stay comparable.
+    auto startPlugins = [&](const std::string &dataDir) {
+        std::vector<std::string> dirs = opt.pluginDirs;
+        bool clean = test || opt.bench || opt.checkPlugins;
+        if (!clean || (opt.checkPlugins && dirs.empty())) {
+            if (!android) dirs.push_back(std::string(GetApplicationDirectory()) + "plugins/");
+            dirs.push_back(dataDir + "plugins/");
+        }
+        loadPlugins(dirs, test || opt.bench ? "" : dataDir + "plugins_off.txt");
+    };
+    if (!android) startPlugins(dd);
+    if (opt.checkPlugins) return printPluginReport() > 0 ? 1 : 0;
     if (opt.bench) { bench(); return 0; }
 
-    std::string dd = android ? "" : platformDataDir();
     Prefs prefs;
     prefs.path = test ? "" : dd + "settings.txt";
     if (!test) prefs.load();
@@ -221,6 +239,7 @@ int main(int argc, char **argv) {
     SetExitKey(KEY_NULL);
     if (android) {  // the internal data path is only known once the activity exists
         dd = platformDataDir();
+        startPlugins(dd);
         prefs.path = dd + "settings.txt"; prefs.load();
         rec.path = dd + "records.txt"; rec.load();
     }
@@ -289,10 +308,10 @@ int main(int argc, char **argv) {
     rd.camMode = prefs.camera;
 
     if (test) {
-        if (opt.track >= 0) prefs.race.track = opt.track % NUM_TRACKS;
-        if (opt.car >= 0) prefs.race.car = opt.car % NUM_CARS;
+        if (opt.track >= 0) prefs.race.track = opt.track % numTracks();
+        if (opt.car >= 0) prefs.race.car = opt.car % numCars();
         if (opt.ai > 0) prefs.race.ai = std::max(1, std::min(10, opt.ai));
-        if (opt.diff >= 0) prefs.race.diff = std::max(0, std::min(DIFF_COUNT - 1, opt.diff));
+        if (opt.diff >= 0) prefs.race.diff = std::max(0, std::min(numDiffs() - 1, opt.diff));
         if (opt.rivals >= 0) prefs.race.rivals = std::min(5, opt.rivals);
         if (opt.traffic >= 0) prefs.race.traffic = std::min(2, opt.traffic);
     }
@@ -636,8 +655,8 @@ int main(int argc, char **argv) {
                 if (st.races == 1) shot("results.png");
                 std::fill(lastProgress.begin(), lastProgress.end(), -1e9f);
                 std::fill(progressT.begin(), progressT.end(), 0.f);
-                if (opt.car < 0) prefs.race.car = (prefs.race.car + 1) % NUM_CARS;          // try every car
-                if (opt.track < 0) prefs.race.track = (prefs.race.track + 1) % NUM_TRACKS;  // on every track
+                if (opt.car < 0) prefs.race.car = (prefs.race.car + 1) % numCars();          // try every car
+                if (opt.track < 0) prefs.race.track = (prefs.race.track + 1) % numTracks();  // on every track
                 startRace();
             }
             if (st.simT >= opt.autotest || st.nanFail) quit = true;

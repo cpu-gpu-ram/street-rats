@@ -1,0 +1,10 @@
+# A long loop with a chicane. Each letter is one road tile: N, E, S or W.
+[track]
+name = LANTERN LOOP
+blurb = A plugin track: a long night loop with a tight chicane.
+conditions = NIGHT - DRY
+theme = CITY
+moves = NNNNEEEEENEESSSSSSSWWWWWSWWNNN
+grip = 0.95
+traffic = 1
+scenery_seed = 77

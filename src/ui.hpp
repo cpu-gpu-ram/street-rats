@@ -6,8 +6,8 @@
 extern Font gFont;
 
 struct Records {
-    float bestLap[NUM_TRACKS] = {};
-    std::string bestLapCar[NUM_TRACKS];
+    float bestLap[MAX_TRACKS] = {};
+    std::string bestLapCar[MAX_TRACKS];
     long long bestScore = 0;
     int races = 0, wins = 0;
     std::string path;
@@ -24,7 +24,7 @@ struct Prefs {
     void save() const;
 };
 
-enum Screen { SC_MAIN, SC_TRACK, SC_CAR, SC_SETUP, SC_OPTIONS, SC_HELP };
+enum Screen { SC_MAIN, SC_TRACK, SC_CAR, SC_SETUP, SC_OPTIONS, SC_HELP, SC_PLUGINS };
 enum MenuAct { MA_NONE, MA_START, MA_QUIT, MA_RESUME, MA_RESTART, MA_TO_MENU, MA_FULLSCREEN };
 
 struct Menu {

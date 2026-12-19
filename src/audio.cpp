@@ -192,7 +192,7 @@ const EngineChar ENGINES[] = {
 // Each car's own voice on top of its engine type, so two cars with the same engine still sound different:
 // pitch of the loop and the firing pulses, idle lumpiness, harmonic balance and loudness.
 struct CarVoice { float pitch, lope, h2, h3, h4, vol; };
-const CarVoice VOICES[NUM_CARS] = {
+const CarVoice VOICES[BUILTIN_CARS] = {
     // pitch  lope    h2     h3     h4    vol
     {1.00f, +0.10f, 0.00f, 0.00f, 0.00f, 1.00f},  // RAT ROD: big-cam V8, lumpy idle
     {1.09f, -0.05f, -0.10f, +0.12f, 0.00f, 0.95f}, // BANDIT: small-block, revvier and rougher
@@ -212,7 +212,8 @@ const CarVoice VOICES[NUM_CARS] = {
 };
 const CarVoice NO_VOICE = {1, 0, 0, 0, 0, 1};
 const CarVoice &voiceOf(const CarSpec &sp) {
-    for (int i = 0; i < NUM_CARS; i++) if (CARS[i].name == sp.name) return VOICES[i];
+    if (sp.voice >= 0 && sp.voice < BUILTIN_CARS) return VOICES[sp.voice];  // a plugin car
+    for (int i = 0; i < BUILTIN_CARS; i++) if (CARS[i].name == sp.name) return VOICES[i];
     return NO_VOICE;
 }
 
@@ -470,7 +471,7 @@ void voiceEngine(const EngineChar &E, const CarVoice &V, Music &eng, float rpm, 
 void Audio::showroom(int car, float dt) {
     if (!ok) return;
     SetMasterVolume(master);
-    car = std::max(0, std::min(NUM_CARS - 1, car));
+    car = std::max(0, std::min(numCars() - 1, car));
     const CarSpec &sp = CARS[car];
     const EngineChar &E = ENGINES[std::max(0, std::min(8, sp.engine))];
     Music &eng = E.bike ? S.engineBike : S.engine;
@@ -497,7 +498,7 @@ void Audio::showroom(int car, float dt) {
     if (S.popsLeft > 0 && (S.popT -= dt) <= 0) { S.pop.play(frand(0.3f, 0.5f), frand(0.85f, 1.2f)); S.popsLeft--; S.popT = frand(0.06f, 0.14f); }
     S.boost = E.turbo ? approach(S.boost, S.thr * clampf(S.rpm * 1.4f - 0.2f, 0, 1), S.thr > S.boost ? 3.f : 6.f, dt) : 0.f;
     float ev = E.ev ? (thr > 0 ? 0.35f : 0.f) : 0.f;  // the electric car just hums
-    voiceEngine(E, VOICES[car], eng, S.rpm, S.thr, 1.f, S.boost, false, ev, thr);
+    voiceEngine(E, voiceOf(sp), eng, S.rpm, S.thr, 1.f, S.boost, false, ev, thr);
     gP.wind = 0; gP.nitro = 0; gP.scrape = 0;
     PauseMusicStream(S.skid);
     for (auto &m : S.ai) PauseMusicStream(m);

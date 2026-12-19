@@ -14,7 +14,7 @@ const char *aiLabel(int ai) {
     return l[std::max(1, std::min(10, ai)) - 1];
 }
 
-const DiffInfo DIFFS[DIFF_COUNT] = {
+std::vector<DiffInfo> DIFFS = {
     {"SUNDAY DRIVE", "Light traffic that pulls over for you, calmer rivals, slow and forgiving cops.", {120, 220, 120, 255},
      -0.25f, -2, 1.0f, 0.6f, 30.f, 4.5f, 3.0f, true},
     {"STREET LEGAL", "The intended race. Traffic minds its own business.", {90, 200, 255, 255},
@@ -27,7 +27,7 @@ const DiffInfo DIFFS[DIFF_COUNT] = {
      0.32f, 5, 0.f, 1.8f, 18.f, 1.4f, 6.5f, false},
 };
 
-static const char *RIVAL_NAMES[] = {"VIPER", "NOX", "BLITZ", "RAZOR", "KAI", "JINX"};
+std::vector<std::string> RIVAL_NAMES = {"VIPER", "NOX", "BLITZ", "RAZOR", "KAI", "JINX"};
 static const Color RIVAL_PAINTS[] = {{230, 40, 60, 255},  {40, 120, 240, 255}, {250, 200, 40, 255}, {40, 200, 120, 255},
                                      {250, 120, 30, 255}, {170, 70, 230, 255}, {240, 240, 240, 255}, {40, 44, 54, 255},
                                      {255, 90, 170, 255}, {60, 220, 230, 255}};
@@ -71,7 +71,7 @@ std::vector<int> Game::pickRivals(int n) {
     int ppi = perfIndex(CARS[set.car]);
     float target = ppi + (set.ai - 5) * 12.f + D().skillAdd * 60.f;
     std::vector<int> pool;
-    for (int i = 0; i < NUM_CARS; i++)
+    for (int i = 0; i < numCars(); i++)
         if (i != set.car && CARS[i].model != M_BIKE) pool.push_back(i);
     std::vector<int> out;
     if (set.ai >= 8 && n > 0) {
@@ -128,7 +128,7 @@ void Game::newRace() {
         } else {
             const CarSpec &sp = CARS[rivals[i - 1]];
             Color paint = chance(0.5f) ? defaultPaint(sp.model) : RIVAL_PAINTS[irand(0, 9)];
-            c = makeCar(R_RIVAL, sp, paint, RIVAL_NAMES[i - 1]);
+            c = makeCar(R_RIVAL, sp, paint, RIVAL_NAMES[(i - 1) % RIVAL_NAMES.size()].c_str());
             c.aiSkill = clampf(sk + frand(-0.07f, 0.07f), 0, 1);
             c.topMul = 0.92f + 0.10f * sk;
             c.aiLane = frand(-2.5f, 2.5f);
@@ -207,7 +207,7 @@ void Game::spawnTraffic(float s, bool oncoming) {
     CarSpec sp = TRAFFIC_SPEC;
     Color paint = CIVIL_PAINTS[irand(0, 9)];
     if (chance(0.06f)) {  // now and then something special is out for a cruise
-        sp.model = CARS[irand(5, NUM_CARS - 1)].model;
+        sp.model = CARS[irand(5, BUILTIN_CARS - 1)].model;
         paint = defaultPaint(sp.model);
     } else {
         sp.model = CIVIL_MODELS[irand(0, 7)];
