@@ -5,8 +5,8 @@ Handoff notes from the laptop sessions, written 2026-12-15. The README covers fe
 
 ## State
 
-- **Released:** 0.1.0 and 0.2.0, with APKs on the GitHub releases.
-- **In progress:** 0.3. Phase A is in the code but not released. The version is still 0.2.0 in `android/AndroidManifest.xml`.
+- **Released:** 0.1.0, 0.2.0 and 0.3.0-beta.1 (2026-12-19: phases A to D, difficulty levels and plugins, built in the cloud).
+- **In progress:** 0.3.0 (phases E and F below).
 - **Known open bugs:** none recorded, but phase A has had only light testing (below).
 
 ## The 0.3 plan (the owner's request)
@@ -135,9 +135,13 @@ The sound changes compile but could not be heard here (no audio device in the cl
   0.2.0 ran at about 18 fps and 0.1.0 at 20.5. Measure again after adding draw calls or lights.
 - The app asks for no permissions.
 
-**The release must be signed on the owner's laptop.** The signing key is outside the repo in `~/.config/street-rats/` and
+**Cloud builds (since 0.3.0-beta.1):** a tag push also builds the APK on GitHub (`.github/workflows/android.yml`) with a
+throwaway key, plus an unsigned copy. Run `android/sign-release.sh vX.Y.Z` on the laptop to replace the cloud-signed APK
+with one signed by the real key, so it updates installed copies.
+
+**The real key stays on the owner's laptop.** The signing key is outside the repo in `~/.config/street-rats/` and
 must never be committed. If the key is missing, `android/build.sh` silently creates a new one. An APK signed with that key
-can't update an installed copy, so never publish an APK built on another machine.
+can't update an installed copy, which is why cloud releases also carry the unsigned APK for the laptop to sign.
 
 ## Other rules
 
