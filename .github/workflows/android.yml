@@ -76,7 +76,7 @@ jobs:
           if [ "$a" = "$b" ]; then echo "Same key: this APK installs over existing copies as an update.";
           elif [ "$REAL_KEY" = 1 ]; then echo "::error::The uploaded key is not the one older releases used. Updates would fail, so stopping."; exit 1;
           else echo "::warning::Throwaway key: people must uninstall the old version first."; fi
-          "$BUILD_TOOLS/aapt" dump permissions "android/release/StreetRats-$v.apk"
+          "$BUILD_TOOLS/aapt" dump permissions "android/release/StreetRats-$V.apk"
 
       - uses: actions/upload-artifact@v4
         with:
