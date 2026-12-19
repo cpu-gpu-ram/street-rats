@@ -139,6 +139,10 @@ The sound changes compile but could not be heard here (no audio device in the cl
 throwaway key, plus an unsigned copy. Run `android/sign-release.sh vX.Y.Z` on the laptop to replace the cloud-signed APK
 with one signed by the real key, so it updates installed copies.
 
+**Signing cloud builds with the real key:** run `android/upload-key-to-github.sh` once on the laptop. It stores the key as
+encrypted repo secrets; `android.yml` then signs with it and fails if the key doesn't match older releases, so every
+cloud release updates installed copies. Until then cloud builds use a throwaway key (see `android/sign-release.sh`).
+
 **The real key stays on the owner's laptop.** The signing key is outside the repo in `~/.config/street-rats/` and
 must never be committed. If the key is missing, `android/build.sh` silently creates a new one. An APK signed with that key
 can't update an installed copy, which is why cloud releases also carry the unsigned APK for the laptop to sign.

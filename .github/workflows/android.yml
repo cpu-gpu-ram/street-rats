@@ -1,14 +1,12 @@
-# Builds the Android APK in the cloud (GitHub's runners come with the Android SDK), so a release doesn't
-# have to wait for the laptop.
+# Builds the Android APK on GitHub's runners (they come with the Android SDK).
 #
-# Signing: Android only lets an update install over an app signed with the SAME key. The release key lives on
-# the owner's laptop (~/.config/street-rats/), not here. So this workflow attaches two files:
-#   StreetRats-<version>.apk           signed with a fresh key made in this run. Installs fine as a NEW install;
-#                                    over an older copy, uninstall that first (local scores are lost).
-#   StreetRats-<version>-unsigned.apk  the same build, unsigned. On the laptop, android/sign-release.sh signs it with
-#                                    the real key and swaps it into the release, so normal updates work again.
+# Signing: Android only installs an update over an app signed with the SAME key. The real key is on the owner's
+# laptop (~/.config/street-rats/). Run android/upload-key-to-github.sh on the laptop once; it stores the key as two
+# encrypted repo secrets (RELEASE_KEYSTORE_B64, RELEASE_KEYSTORE_PASS). From then on every build here is signed with
+# the real key, and the build FAILS if the key doesn't match the one older releases were signed with, so a release
+# can never break updates. Without the secrets it still builds, with a throwaway key plus an unsigned copy.
 #
-# Push a version tag (v0.3.0) to build and attach to that release, or run it by hand from the Actions tab.
+# Push a version tag (or publish a release with a new tag) to build and attach, or run it by hand from the Actions tab.
 name: Android build
 
 on:
@@ -37,12 +35,47 @@ jobs:
           echo "ANDROID_NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
 
+      - name: Use the real release key (if it has been uploaded)
+        env:
+          KS_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.RELEASE_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            mkdir -p ~/.config/street-rats && chmod 700 ~/.config/street-rats
+            echo "$KS_B64" | base64 -d > ~/.config/street-rats/release.keystore
+            printf '%s' "$KS_PASS" > ~/.config/street-rats/keystore.pass
+            chmod 600 ~/.config/street-rats/*
+            echo "REAL_KEY=1" >> "$GITHUB_ENV"
+            echo "Signing with the real release key."
+          else
+            echo "REAL_KEY=0" >> "$GITHUB_ENV"
+            echo "::warning::No release key secrets: signing with a throwaway key. Run android/upload-key-to-github.sh on the laptop."
+          fi
+
       - name: Build the APK
         run: |
           ./android/build.sh
           v=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' android/AndroidManifest.xml)
-          cp android/build/aligned.apk "android/release/StreetRats-$v-unsigned.apk"
+          [ "$REAL_KEY" = 1 ] || cp android/build/aligned.apk "android/release/StreetRats-$v-unsigned.apk"
           echo "V=$v" >> "$GITHUB_ENV"
+
+      - name: Check it is signed with the same key as the old releases (so it updates them)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e +o pipefail   # a missing asset in one release is fine; keep looking
+          old=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-drafts --limit 30 --json tagName -q '.[].tagName' | while read t; do
+                  f=$(gh release view "$t" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep -E '^StreetRats-[0-9.]+\.apk$' | head -1 || true)
+                  [ -n "$f" ] && [ "$t" != "$GITHUB_REF_NAME" ] && { echo "$t $f"; break; }; done)
+          if [ -z "$old" ]; then echo "No older APK release to compare with."; exit 0; fi
+          set -e
+          set -- $old; mkdir -p /tmp/old && gh release download "$1" -R "$GITHUB_REPOSITORY" -p "$2" -D /tmp/old --clobber
+          cert() { "$BUILD_TOOLS/apksigner" verify --print-certs "$1" | grep -m1 'SHA-256 digest' | awk '{print $NF}'; }
+          a=$(cert "/tmp/old/$2"); b=$(cert "android/release/StreetRats-$V.apk")
+          echo "old release $1 key: $a"; echo "this build key:     $b"
+          if [ "$a" = "$b" ]; then echo "Same key: this APK installs over existing copies as an update.";
+          elif [ "$REAL_KEY" = 1 ]; then echo "::error::The uploaded key is not the one older releases used. Updates would fail, so stopping."; exit 1;
+          else echo "::warning::Throwaway key: people must uninstall the old version first."; fi
           "$BUILD_TOOLS/aapt" dump permissions "android/release/StreetRats-$v.apk"
 
       - uses: actions/upload-artifact@v4
@@ -53,6 +86,4 @@ jobs:
       - if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            android/release/StreetRats-${{ env.V }}.apk
-            android/release/StreetRats-${{ env.V }}-unsigned.apk
+          files: android/release/StreetRats-${{ env.V }}*.apk
